@@ -1,3 +1,15 @@
+<div class="toast-stack">
+  @for (toast of toasts(); track toast.id) {
+    <div class="toast" [class.error]="toast.tone === 'error'" [class.success]="toast.tone === 'success'">
+      <div>
+        <strong>{{ toast.tone === 'success' ? 'Thành công' : 'Có lỗi xảy ra' }}</strong>
+        <span>{{ toast.message }}</span>
+      </div>
+      <button type="button" class="ghost small toast-close" (click)="dismissToast(toast.id)">×</button>
+    </div>
+  }
+</div>
+
 <div class="shell" [class.modal-active]="isAnyModalOpen()">
   <header class="topbar">
     <div>
@@ -34,9 +46,6 @@
       </aside>
 
       <main class="content">
-        @if (errorMessage()) { <div class="alert error">{{ errorMessage() }}</div> }
-        @if (successMessage()) { <div class="alert success">{{ successMessage() }}</div> }
-
         @if (activeTab() === 'dashboard') {
           <section class="panel">
             <h2>Tổng quan hệ thống</h2>
