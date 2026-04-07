@@ -453,6 +453,25 @@ export class App {
   protected modalTitle(type: 'create' | 'edit', entity: string) { return type === 'edit' ? `Cập nhật ${entity}` : `Tạo mới ${entity}`; }
   protected canManageDepartments() { return this.currentUser()?.role === 'ADMIN' || this.currentUser()?.role === 'HR'; }
   protected canCreateNotification() { return this.currentUser()?.role === 'ADMIN' || this.currentUser()?.role === 'HR' || this.currentUser()?.role === 'MANAGER'; }
+  protected canEditRequest(request: LeaveRequest) {
+    const role = this.currentUser()?.role;
+    const currentEmployeeId = this.currentUser()?.employeeId;
+    return role === 'ADMIN' || role === 'HR' || (request.status === 'DRAFT' && currentEmployeeId === request.employeeId);
+  }
+  protected canSubmitRequest(request: LeaveRequest) {
+    return request.status === 'DRAFT' && this.currentUser()?.employeeId === request.employeeId;
+  }
+  protected canDeleteRequest(request: LeaveRequest) {
+    const role = this.currentUser()?.role;
+    const currentEmployeeId = this.currentUser()?.employeeId;
+    return role === 'ADMIN' || role === 'HR' || ((request.status === 'DRAFT' || request.status === 'SUBMITTED') && currentEmployeeId === request.employeeId);
+  }
+  protected canReviewRequest(request: LeaveRequest) {
+    const role = this.currentUser()?.role;
+    if (request.status !== 'SUBMITTED' || role === 'EMPLOYEE' || !role) return false;
+    if (role === 'MANAGER') return request.employeeId !== this.currentUser()?.employeeId;
+    return true;
+  }
   protected notificationScopeOptions() {
     return this.currentUser()?.role === 'MANAGER'
       ? [
