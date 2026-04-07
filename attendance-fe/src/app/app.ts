@@ -271,18 +271,28 @@ export class App {
       this.showError('Vui lòng kiểm tra lại các trường bắt buộc của nhân viên.');
       return;
     }
-    const done = () => {
-      this.showSuccess(this.editingEmployeeId() ? 'Đã cập nhật nhân viên.' : 'Đã thêm nhân viên.');
+
+    const isEditing = !!this.editingEmployeeId();
+    const done = (employee?: Employee) => {
+      this.showSuccess(isEditing ? 'Đã cập nhật nhân viên.' : 'Đã thêm nhân viên.');
       this.closeModal('employee');
       this.loadEmployees();
       this.loadDashboard();
       this.loadProfile();
+
+      if (!isEditing && employee && window.confirm('Có tạo tài khoản cho nhân viên này không?')) {
+        this.prefillAccountFormFromEmployee(employee);
+        this.openModal('account');
+      }
     };
-    if (this.editingEmployeeId()) this.put(`/employees/${this.editingEmployeeId()}`, this.employeeForm, done); else this.post('/employees', this.employeeForm, done);
+
+    if (isEditing) this.put(`/employees/${this.editingEmployeeId()}`, this.employeeForm, () => done());
+    else this.post<Employee>('/employees', this.employeeForm, (employee) => done(employee));
   }
   protected editEmployee(employee: Employee) { this.editingEmployeeId.set(employee.id); this.employeeForm.code = employee.code; this.employeeForm.fullName = employee.fullName; this.employeeForm.dob = employee.dob; this.employeeForm.hometown = employee.hometown; this.employeeForm.gender = employee.gender; this.employeeForm.email = employee.email; this.employeeForm.phone = employee.phone; this.employeeForm.departmentId = employee.departmentId; this.employeeForm.position = employee.position; this.employeeForm.managerId = employee.managerId; this.employeeForm.status = employee.status; this.employeeFormErrors.set({}); }
   protected deleteEmployee(id: number) { this.delete(`/employees/${id}`, () => { this.showSuccess('Đã xóa nhân viên.'); this.loadEmployees(); this.loadDashboard(); }); }
   protected clearEmployeeForm() { this.editingEmployeeId.set(null); this.employeeForm.code = ''; this.employeeForm.fullName = ''; this.employeeForm.dob = ''; this.employeeForm.hometown = ''; this.employeeForm.gender = 'MALE'; this.employeeForm.email = ''; this.employeeForm.phone = ''; this.employeeForm.position = ''; this.employeeForm.managerId = null; this.employeeForm.status = 'ACTIVE'; this.employeeForm.departmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; this.employeeFormErrors.set({}); }
+  protected prefillAccountFormFromEmployee(employee: Employee) { this.clearAccountForm(); this.accountForm.employeeId = employee.id; this.accountForm.fullName = employee.fullName; this.accountForm.username = this.suggestUsernameFromEmployee(employee); this.accountForm.role = 'EMPLOYEE'; }
 
   protected saveShift() {
     const done = () => {
@@ -525,6 +535,7 @@ export class App {
     const dob = this.employeeForm.dob.trim();
     const hometown = this.employeeForm.hometown.trim();
     const email = this.employeeForm.email.trim();
+    const phone = this.employeeForm.phone.trim();
     const position = this.employeeForm.position.trim();
 
     if (!code) errors['code'] = 'Mã nhân viên là bắt buộc.';
@@ -534,12 +545,15 @@ export class App {
     else if (fullName.length < 2) errors['fullName'] = 'Họ tên quá ngắn.';
 
     if (!dob) errors['dob'] = 'Ngày sinh là bắt buộc.';
-    else if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) errors['dob'] = 'Ngày sinh phải đúng định dạng.';
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) errors['dob'] = 'Ngày sinh phải đúng định dạng yyyy-mm-dd.';
+    else if (new Date(dob).getTime() > Date.now()) errors['dob'] = 'Ngày sinh không hợp lệ.';
 
     if (!hometown) errors['hometown'] = 'Quê quán là bắt buộc.';
 
     if (!email) errors['email'] = 'Email là bắt buộc.';
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors['email'] = 'Email không hợp lệ.';
+
+    if (phone && !/^[0-9+()\s.-]{6,20}$/.test(phone)) errors['phone'] = 'Số điện thoại không hợp lệ.';
 
     if (!this.employeeForm.departmentId) errors['departmentId'] = 'Phòng ban là bắt buộc.';
     if (!position) errors['position'] = 'Chức vụ là bắt buộc.';
@@ -699,12 +713,13 @@ export class App {
   protected loadFaceEvents() { const employeeIdQuery = this.selectedCameraEmployeeId() ? `?employeeId=${this.selectedCameraEmployeeId()}` : ''; this.get<FaceEvent[]>(`/face-events${employeeIdQuery}`, (data) => this.faceEvents.set(data), false); }
   private loadDevices() { this.get<AttendanceDevice[]>('/attendance-devices', (data) => this.attendanceDevices.set(data), false); }
   private refreshAttendanceViews() { this.loadAttendances(); this.loadRequests(); this.loadDashboard(); this.loadMonthlyReport(); this.loadProfile(); this.loadAuditLogs(); }
+  private suggestUsernameFromEmployee(employee: Employee) { return (employee.email.split('@')[0] || employee.code || `employee${employee.id}`).trim().toLowerCase(); }
 
   private get<T>(path: string, onSuccess: (data: T) => void, showError = true) { this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: onSuccess, error: (error) => { if (showError) this.showError(error.error?.message || 'Tải dữ liệu thất bại.'); } }); }
-  private post(path: string, body: unknown, onSuccess: () => void) { this.clearMessages(); this.http.post(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.showError(error.error?.message || 'Thao tác thất bại.') }); }
-  private put(path: string, body: unknown, onSuccess: () => void) { this.clearMessages(); this.http.put(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.showError(error.error?.message || 'Cập nhật thất bại.') }); }
-  private patch(path: string, body: unknown, onSuccess: () => void) { this.clearMessages(); this.http.patch(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.showError(error.error?.message || 'Cập nhật thất bại.') }); }
-  private delete(path: string, onSuccess: () => void) { this.clearMessages(); this.http.delete(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.showError(error.error?.message || 'Xóa thất bại.') }); }
+  private post<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.post<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Thao tác thất bại.') }); }
+  private put<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.put<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Cập nhật thất bại.') }); }
+  private patch<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.patch<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Cập nhật thất bại.') }); }
+  private delete<T = unknown>(path: string, onSuccess: (response: T) => void) { this.clearMessages(); this.http.delete<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Xóa thất bại.') }); }
   private authHeaders() { return new HttpHeaders({ Authorization: `Bearer ${this.token()}` }); }
   protected dismissToast(id: number) {
     const timer = this.toastTimers.get(id);
