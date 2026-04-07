@@ -51,6 +51,19 @@ export type UserAccount = {
   employeeId?: number;
 };
 
+export type MailDeliveryResult = {
+  enabled: boolean;
+  previewOnly: boolean;
+  deliveryMode: 'smtp' | 'disabled';
+  sent: boolean;
+  failureReason?: 'disabled' | 'not_configured' | 'send_failed';
+  errorMessage?: string;
+};
+
+export type AccountMutationResponse = UserAccount & {
+  mailResult?: MailDeliveryResult;
+};
+
 export type Shift = {
   id: number;
   code: string;

@@ -4,6 +4,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 
 import {
+  AccountMutationResponse,
   Attendance,
   AttendanceDevice,
   AuditLog,
@@ -294,7 +295,7 @@ export class App {
   protected editEmployee(employee: Employee) { this.editingEmployeeId.set(employee.id); this.employeeForm.code = employee.code; this.employeeForm.fullName = employee.fullName; this.employeeForm.dob = employee.dob; this.employeeForm.hometown = employee.hometown; this.employeeForm.gender = employee.gender; this.employeeForm.email = employee.email; this.employeeForm.phone = employee.phone; this.employeeForm.departmentId = employee.departmentId; this.employeeForm.position = employee.position; this.employeeForm.managerId = employee.managerId; this.employeeForm.status = employee.status; this.employeeFormErrors.set({}); }
   protected deleteEmployee(id: number) { this.delete(`/employees/${id}`, () => { this.showSuccess('Đã xóa nhân viên.'); this.loadEmployees(); this.loadDashboard(); }); }
   protected clearEmployeeForm() { this.editingEmployeeId.set(null); this.employeeForm.code = ''; this.employeeForm.fullName = ''; this.employeeForm.dob = ''; this.employeeForm.hometown = ''; this.employeeForm.gender = 'MALE'; this.employeeForm.email = ''; this.employeeForm.phone = ''; this.employeeForm.position = ''; this.employeeForm.managerId = null; this.employeeForm.status = 'ACTIVE'; this.employeeForm.departmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; this.employeeFormErrors.set({}); }
-  protected prefillAccountFormFromEmployee(employee: Employee) { this.clearAccountForm(); this.accountForm.employeeId = employee.id; this.accountForm.fullName = employee.fullName; this.accountForm.username = this.suggestUsernameFromEmployee(employee); this.accountForm.role = 'EMPLOYEE'; }
+  protected prefillAccountFormFromEmployee(employee: Employee) { this.clearAccountForm(); this.accountForm.employeeId = employee.id; this.accountForm.fullName = employee.fullName; this.accountForm.username = employee.email.trim().toLowerCase(); this.accountForm.role = 'EMPLOYEE'; }
   protected openAccountPromptForCreatedEmployee() {
     const employee = this.pendingAccountPromptEmployee();
     if (!employee) return;
@@ -399,13 +400,28 @@ export class App {
   protected clearDeviceForm() { this.editingDeviceId.set(null); this.deviceForm.code = ''; this.deviceForm.name = ''; this.deviceForm.location = ''; this.deviceForm.type = 'CAMERA'; this.deviceForm.status = 'ACTIVE'; this.deviceForm.lastSyncAt = ''; this.deviceForm.note = ''; }
 
   protected saveAccount() {
-    const done = () => {
-      this.showSuccess(this.accountForm.id ? 'Đã cập nhật tài khoản.' : 'Đã tạo tài khoản.');
+    const done = (response?: AccountMutationResponse) => {
+      const baseMessage = this.accountForm.id ? 'Đã cập nhật tài khoản.' : 'Đã tạo tài khoản.';
+      const mailResult = response?.mailResult;
+
+      if (!this.accountForm.id && mailResult && !mailResult.sent) {
+        const mailMessage = mailResult.failureReason === 'not_configured'
+          ? ' Email chưa gửi được vì SMTP/mail chưa cấu hình đủ.'
+          : mailResult.failureReason === 'send_failed'
+            ? ' Email thông báo chưa gửi được, vui lòng kiểm tra cấu hình/mail server.'
+            : ' Email thông báo chưa được gửi vì mail đang tắt.';
+        this.showSuccess(`${baseMessage}${mailMessage}`);
+      } else if (!this.accountForm.id && mailResult?.sent) {
+        this.showSuccess(`${baseMessage} Email thông báo đã được gửi cho nhân viên.`);
+      } else {
+        this.showSuccess(baseMessage);
+      }
+
       this.closeModal('account');
       this.loadAccounts();
       this.loadDashboard();
     };
-    if (this.accountForm.id) this.put(`/accounts/${this.accountForm.id}`, this.accountForm, done); else this.post('/accounts', this.accountForm, done);
+    if (this.accountForm.id) this.put(`/accounts/${this.accountForm.id}`, this.accountForm, done); else this.post<AccountMutationResponse>('/accounts', this.accountForm, done);
   }
   protected editAccount(account: UserAccount) { this.accountForm.id = account.id; this.accountForm.username = account.username; this.accountForm.fullName = account.fullName; this.accountForm.role = account.role; this.accountForm.status = account.status; this.accountForm.employeeId = account.employeeId ?? null; this.accountForm.password = '123456'; }
   protected clearAccountForm() { this.accountForm.id = null; this.accountForm.username = ''; this.accountForm.fullName = ''; this.accountForm.role = 'EMPLOYEE'; this.accountForm.status = 'ACTIVE'; this.accountForm.employeeId = null; this.accountForm.password = '123456'; }
@@ -725,7 +741,6 @@ export class App {
   protected loadFaceEvents() { const employeeIdQuery = this.selectedCameraEmployeeId() ? `?employeeId=${this.selectedCameraEmployeeId()}` : ''; this.get<FaceEvent[]>(`/face-events${employeeIdQuery}`, (data) => this.faceEvents.set(data), false); }
   private loadDevices() { this.get<AttendanceDevice[]>('/attendance-devices', (data) => this.attendanceDevices.set(data), false); }
   private refreshAttendanceViews() { this.loadAttendances(); this.loadRequests(); this.loadDashboard(); this.loadMonthlyReport(); this.loadProfile(); this.loadAuditLogs(); }
-  private suggestUsernameFromEmployee(employee: Employee) { return (employee.email.split('@')[0] || employee.code || `employee${employee.id}`).trim().toLowerCase(); }
 
   private get<T>(path: string, onSuccess: (data: T) => void, showError = true) { this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: onSuccess, error: (error) => { if (showError) this.showError(error.error?.message || 'Tải dữ liệu thất bại.'); } }); }
   private post<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.post<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Thao tác thất bại.') }); }

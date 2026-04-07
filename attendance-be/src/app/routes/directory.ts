@@ -19,6 +19,7 @@ import {
   validateUserRelations,
   sanitizeShiftInput
 } from '../logic';
+import { sendAccountCreatedEmail } from '../mailer';
 import { AppStore, Department, Employee, Shift, User } from '../types';
 import { ensurePositiveInteger } from '../validation';
 
@@ -161,9 +162,29 @@ export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
     validateUserRelations(db, payload);
     const account: User = { id: nextId(db.users), username: payload.username, password: payload.password, fullName: payload.fullName, role: payload.role, status: payload.status, employeeId: payload.employeeId ?? undefined };
     db.users.push(account);
-    appendAudit(db, actor, 'ACCOUNT', account.id, 'CREATE', `Created account ${account.username}`, { username: account.username, role: account.role, status: account.status, employeeId: account.employeeId ?? null });
+
+    const linkedEmployee = account.employeeId ? db.employees.find((item) => item.id === account.employeeId) ?? null : null;
+    const mailResult = linkedEmployee?.email
+      ? await sendAccountCreatedEmail({
+          to: linkedEmployee.email,
+          fullName: linkedEmployee.fullName || account.fullName,
+          username: account.username,
+          role: account.role
+        })
+      : { enabled: false, previewOnly: true, deliveryMode: 'disabled' as const, sent: false, failureReason: 'disabled' as const };
+
+    appendAudit(db, actor, 'ACCOUNT', account.id, 'CREATE', `Created account ${account.username}`, {
+      username: account.username,
+      role: account.role,
+      status: account.status,
+      employeeId: account.employeeId ?? null,
+      notificationEmail: linkedEmployee?.email ?? null,
+      mailSent: mailResult.sent,
+      mailDeliveryMode: mailResult.deliveryMode,
+      mailFailureReason: mailResult.failureReason ?? null
+    });
     await store.save();
-    res.status(201).json({ ...account, password: undefined });
+    res.status(201).json({ ...account, password: undefined, mailResult });
   });
 
   router.put('/accounts/:id', authGuard(jwtSecret, ['ADMIN']), async (req, res) => {
