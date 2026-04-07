@@ -334,8 +334,8 @@ export function ensureDepartmentCanChangeStatus(db: Database, departmentId: numb
     return;
   }
 
-  assert(!db.employees.some((employee) => employee.departmentId === departmentId && employee.status === 'ACTIVE'), 409, 'Kh?ng th? v? hi?u h?a ph?ng ban khi c?n nh?n vi?n ?ang ho?t ??ng.');
-  assert(!db.departments.some((item) => item.parentDepartmentId === departmentId && item.status === 'ACTIVE'), 409, 'Kh?ng th? v? hi?u h?a ph?ng ban khi c?n ph?ng ban con ?ang ho?t ??ng.');
+  assert(!db.employees.some((employee) => employee.departmentId === departmentId && employee.status === 'ACTIVE'), 409, 'Không thể vô hiệu hóa phòng ban khi còn nhân viên đang hoạt động.');
+  assert(!db.departments.some((item) => item.parentDepartmentId === departmentId && item.status === 'ACTIVE'), 409, 'Không thể vô hiệu hóa phòng ban khi còn phòng ban con đang hoạt động.');
 }
 
 export function validateEmployeeRelations(db: Database, employee: { code: string; email: string; departmentId: number; managerId: number | null }, employeeId?: number): void {

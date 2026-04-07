@@ -67,7 +67,7 @@ export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
     const nextStatus = req.body.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE';
     if (nextStatus === 'ACTIVE' && department.parentDepartmentId !== null) {
       const parentDepartment = db.departments.find((item) => item.id === department.parentDepartmentId);
-      assert(parentDepartment?.status === 'ACTIVE', 409, 'Kh?ng th? k?ch ho?t l?i khi ph?ng ban cha ?ang v? hi?u h?a.');
+      assert(parentDepartment?.status === 'ACTIVE', 409, 'Không thể kích hoạt lại khi phòng ban cha đang vô hiệu hóa.');
     }
 
     ensureDepartmentCanChangeStatus(db, department.id, nextStatus);

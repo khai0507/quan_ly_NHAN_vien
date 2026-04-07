@@ -29,6 +29,7 @@ type ModalKey = 'account' | 'employee' | 'department' | 'shift' | 'schedule' | '
 type AttendanceAction = 'CHECK_IN' | 'CHECK_OUT';
 type ToastTone = 'success' | 'error';
 type ToastItem = { id: number; tone: ToastTone; message: string };
+type DepartmentStatusConfirmState = { departmentId: number; departmentName: string; nextStatus: Department['status'] } | null;
 
 type VisibleTab = { key: TabKey; label: string };
 
@@ -75,6 +76,7 @@ export class App {
   protected readonly editingScheduleId = signal<number | null>(null);
   protected readonly editingDeviceId = signal<number | null>(null);
   protected readonly editingAttendanceId = signal<number | null>(null);
+  protected readonly departmentStatusConfirm = signal<DepartmentStatusConfirmState>(null);
 
   protected readonly accountModalOpen = signal(false);
   protected readonly employeeModalOpen = signal(false);
@@ -267,7 +269,34 @@ export class App {
     if (this.editingDepartmentId()) this.put(`/departments/${this.editingDepartmentId()}`, this.departmentForm, done); else this.post('/departments', this.departmentForm, done);
   }
   protected editDepartment(department: Department) { this.editingDepartmentId.set(department.id); this.departmentForm.code = department.code; this.departmentForm.name = department.name; this.departmentForm.parentDepartmentId = department.parentDepartmentId; this.departmentForm.status = department.status; }
-  protected toggleDepartmentStatus(department: Department) { const nextStatus = department.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; this.patch(`/departments/${department.id}/status`, { status: nextStatus }, () => { this.showSuccess(nextStatus === 'ACTIVE' ? 'Đã kích hoạt lại phòng ban.' : 'Đã vô hiệu hóa phòng ban.'); this.loadDepartments(); this.loadDashboard(); this.loadAuditLogs(); }); }
+  protected toggleDepartmentStatus(department: Department) {
+    this.departmentStatusConfirm.set({
+      departmentId: department.id,
+      departmentName: department.name,
+      nextStatus: department.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'
+    });
+  }
+  protected cancelDepartmentStatusToggle() { this.departmentStatusConfirm.set(null); }
+  protected confirmDepartmentStatusToggle() {
+    const pending = this.departmentStatusConfirm();
+    if (!pending) return;
+    this.patch(`/departments/${pending.departmentId}/status`, { status: pending.nextStatus }, () => {
+      this.showSuccess(pending.nextStatus === 'ACTIVE' ? 'Đã kích hoạt lại phòng ban.' : 'Đã vô hiệu hóa phòng ban.');
+      this.departmentStatusConfirm.set(null);
+      this.loadDepartments();
+      this.loadDashboard();
+      this.loadAuditLogs();
+    });
+  }
+  protected departmentStatusConfirmTitle() { return this.departmentStatusConfirm()?.nextStatus === 'ACTIVE' ? 'Xác nhận kích hoạt lại phòng ban' : 'Xác nhận vô hiệu hóa phòng ban'; }
+  protected departmentStatusConfirmMessage() {
+    const pending = this.departmentStatusConfirm();
+    if (!pending) return '';
+    return pending.nextStatus === 'ACTIVE'
+      ? `Bạn có chắc muốn kích hoạt lại phòng ban ${pending.departmentName}?`
+      : `Bạn có chắc muốn vô hiệu hóa phòng ban ${pending.departmentName}?`;
+  }
+  protected departmentStatusConfirmActionLabel() { return this.departmentStatusConfirm()?.nextStatus === 'ACTIVE' ? 'Xác nhận kích hoạt lại' : 'Xác nhận vô hiệu hóa'; }
   protected clearDepartmentForm() { this.editingDepartmentId.set(null); this.departmentForm.code = ''; this.departmentForm.name = ''; this.departmentForm.parentDepartmentId = null; this.departmentForm.status = 'ACTIVE'; }
 
   protected saveEmployee() {
@@ -742,12 +771,26 @@ export class App {
   private loadDevices() { this.get<AttendanceDevice[]>('/attendance-devices', (data) => this.attendanceDevices.set(data), false); }
   private refreshAttendanceViews() { this.loadAttendances(); this.loadRequests(); this.loadDashboard(); this.loadMonthlyReport(); this.loadProfile(); this.loadAuditLogs(); }
 
-  private get<T>(path: string, onSuccess: (data: T) => void, showError = true) { this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: onSuccess, error: (error) => { if (showError) this.showError(error.error?.message || 'Tải dữ liệu thất bại.'); } }); }
-  private post<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.post<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Thao tác thất bại.') }); }
-  private put<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.put<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Cập nhật thất bại.') }); }
-  private patch<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.patch<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Cập nhật thất bại.') }); }
-  private delete<T = unknown>(path: string, onSuccess: (response: T) => void) { this.clearMessages(); this.http.delete<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(error.error?.message || 'Xóa thất bại.') }); }
+  private get<T>(path: string, onSuccess: (data: T) => void, showError = true) { this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: onSuccess, error: (error) => { if (showError) this.showError(this.resolveErrorMessage(error, 'Tải dữ liệu thất bại.')); } }); }
+  private post<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.post<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Thao tác thất bại.')) }); }
+  private put<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.put<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Cập nhật thất bại.')) }); }
+  private patch<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.patch<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Cập nhật thất bại.')) }); }
+  private delete<T = unknown>(path: string, onSuccess: (response: T) => void) { this.clearMessages(); this.http.delete<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Xóa thất bại.')) }); }
   private authHeaders() { return new HttpHeaders({ Authorization: `Bearer ${this.token()}` }); }
+  private resolveErrorMessage(error: unknown, fallback: string) {
+    const message = typeof error === 'object' && error !== null && 'error' in error
+      ? (error as { error?: { message?: string } }).error?.message
+      : undefined;
+    return this.normalizeVietnameseText(message || fallback);
+  }
+  private normalizeVietnameseText(message: string) {
+    if (!message || !message.includes('?')) return message;
+    return message
+      .normalize('NFC')
+      .replace(/Kh\?ng th\? v\? hi\?u h\?a ph\?ng ban khi c\?n nh\?n vi\?n \?ang ho\?t \?\?ng\./g, '\u004b\u0068\u00f4\u006e\u0067\u0020\u0074\u0068\u1ec3\u0020\u0076\u00f4\u0020\u0068\u0069\u1ec7\u0075\u0020\u0068\u00f3\u0061\u0020\u0070\u0068\u00f2\u006e\u0067\u0020\u0062\u0061\u006e\u0020\u006b\u0068\u0069\u0020\u0063\u00f2\u006e\u0020\u006e\u0068\u00e2\u006e\u0020\u0076\u0069\u00ea\u006e\u0020\u0111\u0061\u006e\u0067\u0020\u0068\u006f\u1ea1\u0074\u0020\u0111\u1ed9\u006e\u0067\u002e')
+      .replace(/Kh\?ng th\? v\? hi\?u h\?a ph\?ng ban khi c\?n ph\?ng ban con \?ang ho\?t \?\?ng\./g, '\u004b\u0068\u00f4\u006e\u0067\u0020\u0074\u0068\u1ec3\u0020\u0076\u00f4\u0020\u0068\u0069\u1ec7\u0075\u0020\u0068\u00f3\u0061\u0020\u0070\u0068\u00f2\u006e\u0067\u0020\u0062\u0061\u006e\u0020\u006b\u0068\u0069\u0020\u0063\u00f2\u006e\u0020\u0070\u0068\u00f2\u006e\u0067\u0020\u0062\u0061\u006e\u0020\u0063\u006f\u006e\u0020\u0111\u0061\u006e\u0067\u0020\u0068\u006f\u1ea1\u0074\u0020\u0111\u1ed9\u006e\u0067\u002e')
+      .replace(/Kh\?ng th\? k\?ch ho\?t l\?i khi ph\?ng ban cha \?ang v\? hi\?u h\?a\./g, '\u004b\u0068\u00f4\u006e\u0067\u0020\u0074\u0068\u1ec3\u0020\u006b\u00ed\u0063\u0068\u0020\u0068\u006f\u1ea1\u0074\u0020\u006c\u1ea1\u0069\u0020\u006b\u0068\u0069\u0020\u0070\u0068\u00f2\u006e\u0067\u0020\u0062\u0061\u006e\u0020\u0063\u0068\u0061\u0020\u0111\u0061\u006e\u0067\u0020\u0076\u00f4\u0020\u0068\u0069\u1ec7\u0075\u0020\u0068\u00f3\u0061\u002e');
+  }
   protected dismissToast(id: number) {
     const timer = this.toastTimers.get(id);
     if (timer) {
