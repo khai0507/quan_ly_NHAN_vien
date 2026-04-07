@@ -5,6 +5,7 @@ import {
   attendanceSources,
   departmentStatuses,
   employeeStatuses,
+  employeeGenders,
   requestStatuses,
   requestTypes,
   AppStore,
@@ -141,12 +142,15 @@ export function sanitizeEmployeeInput(body: Record<string, unknown>) {
   return {
     code: requiredString(body.code, 'code').toUpperCase(),
     fullName: requiredString(body.fullName, 'fullName'),
+    dob: requiredDate(body.dob, 'dob'),
+    hometown: requiredString(body.hometown, 'hometown'),
+    gender: requiredEnum(body.gender, 'gender', employeeGenders),
     email: ensureEmail(body.email, 'email'),
-    phone: requiredString(body.phone, 'phone'),
+    phone: optionalString(body.phone),
     departmentId: ensurePositiveInteger(body.departmentId, 'departmentId'),
     position: requiredString(body.position, 'position'),
     managerId: nullableNumber(body.managerId, 'managerId'),
-    status: requiredEnum(body.status, 'status', employeeStatuses)
+    status: body.status ? requiredEnum(body.status, 'status', employeeStatuses) : 'ACTIVE'
   };
 }
 

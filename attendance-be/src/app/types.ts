@@ -49,10 +49,16 @@ export type Department = {
   status: DepartmentStatus;
 };
 
+export const employeeGenders = ['MALE', 'FEMALE', 'OTHER'] as const;
+export type EmployeeGender = (typeof employeeGenders)[number];
+
 export type Employee = {
   id: number;
   code: string;
   fullName: string;
+  dob: string;
+  hometown: string;
+  gender: EmployeeGender;
   email: string;
   phone: string;
   departmentId: number;

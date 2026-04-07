@@ -25,10 +25,15 @@ export type Department = {
   status: DepartmentStatus;
 };
 
+export type EmployeeGender = 'MALE' | 'FEMALE' | 'OTHER';
+
 export type Employee = {
   id: number;
   code: string;
   fullName: string;
+  dob: string;
+  hometown: string;
+  gender: EmployeeGender;
   email: string;
   phone: string;
   departmentId: number;

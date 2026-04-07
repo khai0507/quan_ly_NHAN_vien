@@ -16,11 +16,11 @@ export const seedDatabase: Database = {
     { id: 5, code: 'IT-BE', name: 'Backend Team', parentDepartmentId: 2, status: 'ACTIVE' }
   ],
   employees: [
-    { id: 1, code: 'EMP001', fullName: 'Human Resources', email: 'hr@company.local', phone: '0900000001', departmentId: 1, position: 'HR Specialist', managerId: null, status: 'ACTIVE' },
-    { id: 2, code: 'EMP002', fullName: 'IT Manager', email: 'manager@company.local', phone: '0900000002', departmentId: 2, position: 'Engineering Manager', managerId: null, status: 'ACTIVE' },
-    { id: 3, code: 'EMP003', fullName: 'Nguyen Van A', email: 'employee@company.local', phone: '0900000003', departmentId: 4, position: 'Frontend Developer', managerId: 2, status: 'ACTIVE' },
-    { id: 4, code: 'EMP004', fullName: 'Tran Thi B', email: 'employee2@company.local', phone: '0900000004', departmentId: 5, position: 'Backend Developer', managerId: 2, status: 'ACTIVE' },
-    { id: 5, code: 'EMP005', fullName: 'Le Van C', email: 'ops@company.local', phone: '0900000005', departmentId: 3, position: 'Operations Executive', managerId: null, status: 'ACTIVE' }
+    { id: 1, code: 'EMP001', fullName: 'Human Resources', dob: '1995-01-15', hometown: 'Ha Noi', gender: 'FEMALE', email: 'hr@company.local', phone: '0900000001', departmentId: 1, position: 'HR Specialist', managerId: null, status: 'ACTIVE' },
+    { id: 2, code: 'EMP002', fullName: 'IT Manager', dob: '1992-06-20', hometown: 'Da Nang', gender: 'MALE', email: 'manager@company.local', phone: '0900000002', departmentId: 2, position: 'Engineering Manager', managerId: null, status: 'ACTIVE' },
+    { id: 3, code: 'EMP003', fullName: 'Nguyen Van A', dob: '1998-03-10', hometown: 'Hai Phong', gender: 'MALE', email: 'employee@company.local', phone: '0900000003', departmentId: 4, position: 'Frontend Developer', managerId: 2, status: 'ACTIVE' },
+    { id: 4, code: 'EMP004', fullName: 'Tran Thi B', dob: '1997-09-05', hometown: 'Hue', gender: 'FEMALE', email: 'employee2@company.local', phone: '0900000004', departmentId: 5, position: 'Backend Developer', managerId: 2, status: 'ACTIVE' },
+    { id: 5, code: 'EMP005', fullName: 'Le Van C', dob: '1994-11-22', hometown: 'Can Tho', gender: 'MALE', email: 'ops@company.local', phone: '0900000005', departmentId: 3, position: 'Operations Executive', managerId: null, status: 'ACTIVE' }
   ],
   shifts: [
     { id: 1, code: 'HC', name: 'Office Shift', startTime: '08:00', endTime: '17:00', lateGraceMinutes: 5 },

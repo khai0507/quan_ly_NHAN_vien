@@ -92,7 +92,8 @@ export class App {
   protected readonly forgotPasswordState = signal<{ step: 'request' | 'verify' | 'reset' | 'done'; delivery: string; mockOtp: string; expiresAt: string; deliveryMode: 'smtp' | 'disabled'; mailEnabled: boolean }>({ step: 'request', delivery: '', mockOtp: '', expiresAt: '', deliveryMode: 'disabled', mailEnabled: false });
 
   protected readonly departmentForm: Omit<Department, 'id'> = { code: '', name: '', parentDepartmentId: null, status: 'ACTIVE' };
-  protected readonly employeeForm: Omit<Employee, 'id'> = { code: '', fullName: '', email: '', phone: '', departmentId: 1, position: '', managerId: null, status: 'ACTIVE' };
+  protected readonly employeeForm: Omit<Employee, 'id'> = { code: '', fullName: '', dob: '', hometown: '', gender: 'MALE', email: '', phone: '', departmentId: 1, position: '', managerId: null, status: 'ACTIVE' };
+  protected readonly employeeFormErrors = signal<Record<string, string>>({});
   protected readonly accountForm = { username: '', password: '123456', fullName: '', role: 'EMPLOYEE', status: 'ACTIVE', employeeId: null as number | null, id: null as number | null };
   protected readonly shiftForm: Omit<Shift, 'id'> = { code: '', name: '', startTime: '08:00', endTime: '17:00', lateGraceMinutes: 5 };
   protected readonly scheduleForm: Omit<Schedule, 'id'> = { employeeId: 1, shiftId: 1, workDate: this.currentDate(), note: '' };
@@ -266,6 +267,10 @@ export class App {
   protected clearDepartmentForm() { this.editingDepartmentId.set(null); this.departmentForm.code = ''; this.departmentForm.name = ''; this.departmentForm.parentDepartmentId = null; this.departmentForm.status = 'ACTIVE'; }
 
   protected saveEmployee() {
+    if (!this.validateEmployeeForm()) {
+      this.showError('Vui lòng kiểm tra lại các trường bắt buộc của nhân viên.');
+      return;
+    }
     const done = () => {
       this.showSuccess(this.editingEmployeeId() ? 'Đã cập nhật nhân viên.' : 'Đã thêm nhân viên.');
       this.closeModal('employee');
@@ -275,9 +280,9 @@ export class App {
     };
     if (this.editingEmployeeId()) this.put(`/employees/${this.editingEmployeeId()}`, this.employeeForm, done); else this.post('/employees', this.employeeForm, done);
   }
-  protected editEmployee(employee: Employee) { this.editingEmployeeId.set(employee.id); this.employeeForm.code = employee.code; this.employeeForm.fullName = employee.fullName; this.employeeForm.email = employee.email; this.employeeForm.phone = employee.phone; this.employeeForm.departmentId = employee.departmentId; this.employeeForm.position = employee.position; this.employeeForm.managerId = employee.managerId; this.employeeForm.status = employee.status; }
+  protected editEmployee(employee: Employee) { this.editingEmployeeId.set(employee.id); this.employeeForm.code = employee.code; this.employeeForm.fullName = employee.fullName; this.employeeForm.dob = employee.dob; this.employeeForm.hometown = employee.hometown; this.employeeForm.gender = employee.gender; this.employeeForm.email = employee.email; this.employeeForm.phone = employee.phone; this.employeeForm.departmentId = employee.departmentId; this.employeeForm.position = employee.position; this.employeeForm.managerId = employee.managerId; this.employeeForm.status = employee.status; this.employeeFormErrors.set({}); }
   protected deleteEmployee(id: number) { this.delete(`/employees/${id}`, () => { this.showSuccess('Đã xóa nhân viên.'); this.loadEmployees(); this.loadDashboard(); }); }
-  protected clearEmployeeForm() { this.editingEmployeeId.set(null); this.employeeForm.code = ''; this.employeeForm.fullName = ''; this.employeeForm.email = ''; this.employeeForm.phone = ''; this.employeeForm.position = ''; this.employeeForm.managerId = null; this.employeeForm.status = 'ACTIVE'; this.employeeForm.departmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; }
+  protected clearEmployeeForm() { this.editingEmployeeId.set(null); this.employeeForm.code = ''; this.employeeForm.fullName = ''; this.employeeForm.dob = ''; this.employeeForm.hometown = ''; this.employeeForm.gender = 'MALE'; this.employeeForm.email = ''; this.employeeForm.phone = ''; this.employeeForm.position = ''; this.employeeForm.managerId = null; this.employeeForm.status = 'ACTIVE'; this.employeeForm.departmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; this.employeeFormErrors.set({}); }
 
   protected saveShift() {
     const done = () => {
@@ -483,6 +488,9 @@ export class App {
     const currentEmployeeId = this.currentUser()?.employeeId;
     return role === 'ADMIN' || role === 'HR' || (request.status === 'DRAFT' && currentEmployeeId === request.employeeId);
   }
+  protected fieldError(field: string) {
+    return this.employeeFormErrors()[field] || '';
+  }
   protected canSubmitRequest(request: LeaveRequest) {
     return request.status === 'DRAFT' && this.currentUser()?.employeeId === request.employeeId;
   }
@@ -508,6 +516,36 @@ export class App {
           { value: 'DEPARTMENT', label: 'DEPARTMENT' },
           { value: 'EMPLOYEE', label: 'EMPLOYEE' }
         ];
+  }
+
+  private validateEmployeeForm() {
+    const errors: Record<string, string> = {};
+    const code = this.employeeForm.code.trim();
+    const fullName = this.employeeForm.fullName.trim();
+    const dob = this.employeeForm.dob.trim();
+    const hometown = this.employeeForm.hometown.trim();
+    const email = this.employeeForm.email.trim();
+    const position = this.employeeForm.position.trim();
+
+    if (!code) errors['code'] = 'Mã nhân viên là bắt buộc.';
+    else if (!/^[A-Za-z0-9_-]{2,20}$/.test(code)) errors['code'] = 'Mã nhân viên chỉ gồm chữ, số, gạch ngang hoặc gạch dưới.';
+
+    if (!fullName) errors['fullName'] = 'Họ tên là bắt buộc.';
+    else if (fullName.length < 2) errors['fullName'] = 'Họ tên quá ngắn.';
+
+    if (!dob) errors['dob'] = 'Ngày sinh là bắt buộc.';
+    else if (!/^\d{4}-\d{2}-\d{2}$/.test(dob)) errors['dob'] = 'Ngày sinh phải đúng định dạng.';
+
+    if (!hometown) errors['hometown'] = 'Quê quán là bắt buộc.';
+
+    if (!email) errors['email'] = 'Email là bắt buộc.';
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors['email'] = 'Email không hợp lệ.';
+
+    if (!this.employeeForm.departmentId) errors['departmentId'] = 'Phòng ban là bắt buộc.';
+    if (!position) errors['position'] = 'Chức vụ là bắt buộc.';
+
+    this.employeeFormErrors.set(errors);
+    return Object.keys(errors).length === 0;
   }
 
   private openModal(modal: ModalKey) {
