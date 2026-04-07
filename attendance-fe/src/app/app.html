@@ -12,25 +12,42 @@
 
 <div class="shell" [class.modal-active]="isAnyModalOpen()">
   <header class="topbar">
-    <div>
+    <div class="topbar-copy">
+      <span class="eyebrow">Attendance Management</span>
       <h1>Hệ thống quản lý chấm công</h1>
-      <p>Angular + Node + SQL Server/fallback · CRUD rõ hơn, báo cáo rõ hơn, mock camera + OTP + audit</p>
+      <p>Giao diện tối gọn gàng hơn, ưu tiên thao tác nhanh theo vai trò và giữ nguyên luồng nghiệp vụ hiện có.</p>
+      @if (currentUser()) {
+        <div class="topbar-meta">
+          <span class="badge role-badge">{{ currentUser()?.role }}</span>
+          <span class="badge muted">Khu vực đang xem: {{ tabLabel(activeTab()) }}</span>
+          <span class="badge muted">Kỳ báo cáo: {{ reportFilter.month || 'Chưa chọn' }}</span>
+        </div>
+      }
     </div>
+
     @if (currentUser()) {
-      <div class="user-box">
-        <strong>{{ currentUser()?.fullName }}</strong>
-        <span>{{ currentUser()?.role }}</span>
-        <span class="badge">Store: {{ dashboard()?.storeStatus?.activeDriver || 'n/a' }}</span>
-        @if (currentUser()?.role === 'ADMIN' || currentUser()?.role === 'HR') {
-          <button type="button" class="ghost" (click)="resetSeed()">Reset seed</button>
-        }
-        <button type="button" class="danger" (click)="logout()">Đăng xuất</button>
+      <div class="user-box cardish">
+        <div class="user-identity">
+          <strong>{{ currentUser()?.fullName }}</strong>
+          <span>{{ currentUser()?.username }} · {{ currentUser()?.role }}</span>
+        </div>
+        <div class="user-badges">
+          <span class="badge">Store: {{ dashboard()?.storeStatus?.activeDriver || 'n/a' }}</span>
+          <span class="badge muted">{{ profile()?.department?.name || 'Chưa gán phòng ban' }}</span>
+        </div>
+        <div class="actions compact user-actions">
+          @if (currentUser()?.role === 'ADMIN' || currentUser()?.role === 'HR') {
+            <button type="button" class="ghost" (click)="resetSeed()">Reset seed</button>
+          }
+          <button type="button" class="danger" (click)="logout()">Đăng xuất</button>
+        </div>
       </div>
     }
   </header>
 
   @if (!token()) {
     <section class="login-card">
+      <span class="eyebrow">Welcome back</span>
       <h2>Đăng nhập hệ thống</h2>
       <p>Tài khoản mẫu: admin / hr / manager / employee / employee2 — mật khẩu mặc định: 123456</p>
       <label>Tên đăng nhập <input [(ngModel)]="loginForm.username" placeholder="username" /></label>
@@ -40,80 +57,181 @@
   } @else {
     <div class="layout">
       <aside class="sidebar">
-        @for (tab of visibleTabs(); track tab.key) {
-          <button type="button" [class.active]="activeTab() === tab.key" (click)="selectTab(tab.key)">{{ tab.label }}</button>
-        }
+        <div class="sidebar-brand">
+          <span class="eyebrow">Navigation</span>
+          <strong>{{ currentUser()?.role }} workspace</strong>
+          <p>Chọn khu vực phù hợp với tác vụ hiện tại để giảm nhiễu thao tác.</p>
+        </div>
+
+        <div class="sidebar-nav">
+          @for (tab of visibleTabs(); track tab.key) {
+            <button type="button" class="nav-item" [class.active]="activeTab() === tab.key" (click)="selectTab(tab.key)">
+              <span class="nav-title">{{ tab.label }}</span>
+              <span class="nav-desc">{{ tabDescription(tab.key) }}</span>
+            </button>
+          }
+        </div>
       </aside>
 
       <main class="content">
         @if (activeTab() === 'dashboard') {
-          <section class="panel">
-            <h2>Tổng quan hệ thống</h2>
-            <div class="stats-grid">
+          <section class="panel page-panel">
+            <div class="section-intro">
+              <div>
+                <span class="eyebrow">Overview</span>
+                <h2>Tổng quan hệ thống</h2>
+                <p>Theo dõi nhanh số liệu chính, thông báo mới và nhật ký hoạt động gần đây.</p>
+              </div>
+            </div>
+
+            <div class="stats-grid hero-stats">
               @for (item of dashboard()?.counts | keyvalue; track item.key) {
-                <div class="stat-card"><span>{{ item.key }}</span><strong>{{ item.value }}</strong></div>
+                <div class="stat-card">
+                  <span>{{ item.key }}</span>
+                  <strong>{{ item.value }}</strong>
+                </div>
               }
             </div>
+
             <div class="two-col">
               <div class="panel nested">
-                <h3>Thông báo gần đây</h3>
-                <ul class="timeline">@for (item of dashboard()?.recentNotifications || []; track item.id) { <li><strong>{{ item.title }}</strong><span>{{ item.message }}</span></li> }</ul>
+                <div class="section-subhead">
+                  <h3>Thông báo gần đây</h3>
+                  <span class="hint inline">Cập nhật nội bộ mới nhất</span>
+                </div>
+                @if ((dashboard()?.recentNotifications || []).length) {
+                  <ul class="timeline">
+                    @for (item of dashboard()?.recentNotifications || []; track item.id) {
+                      <li><strong>{{ item.title }}</strong><span>{{ item.message }}</span></li>
+                    }
+                  </ul>
+                } @else {
+                  <div class="empty-state compact-empty">
+                    <strong>Chưa có thông báo mới</strong>
+                    <span>Khi có thông báo nội bộ, danh sách sẽ hiển thị tại đây.</span>
+                  </div>
+                }
               </div>
+
               <div class="panel nested">
-                <h3>Audit log gần nhất</h3>
-                <ul class="timeline">@for (log of dashboard()?.recentLogs || []; track log.id) { <li><strong>{{ log.action }}</strong><span>{{ log.summary }}</span></li> }</ul>
+                <div class="section-subhead">
+                  <h3>Audit log gần nhất</h3>
+                  <span class="hint inline">Theo dõi thay đổi gần đây</span>
+                </div>
+                @if ((dashboard()?.recentLogs || []).length) {
+                  <ul class="timeline">
+                    @for (log of dashboard()?.recentLogs || []; track log.id) {
+                      <li><strong>{{ log.action }}</strong><span>{{ log.summary }}</span></li>
+                    }
+                  </ul>
+                } @else {
+                  <div class="empty-state compact-empty">
+                    <strong>Chưa có bản ghi audit</strong>
+                    <span>Nhật ký thao tác sẽ xuất hiện sau khi phát sinh hành động trên hệ thống.</span>
+                  </div>
+                }
               </div>
             </div>
+
             <div class="panel nested top-gap">
-              <h3>Face events gần đây</h3>
-              <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Event</th><th>Recognition</th></tr></thead><tbody>@for (event of dashboard()?.recentFaceEvents || []; track event.id) { <tr><td>{{ event.capturedAt | date: 'short' }}</td><td>{{ employeeName(event.employeeId) }}</td><td>{{ event.eventType }}</td><td>{{ event.recognitionStatus }}</td></tr> }</tbody></table></div>
+              <div class="section-subhead">
+                <h3>Face events gần đây</h3>
+                <span class="hint inline">Luồng nhận diện camera và AI</span>
+              </div>
+              @if ((dashboard()?.recentFaceEvents || []).length) {
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Event</th><th>Recognition</th></tr></thead>
+                    <tbody>
+                      @for (event of dashboard()?.recentFaceEvents || []; track event.id) {
+                        <tr>
+                          <td>{{ event.capturedAt | date: 'short' }}</td>
+                          <td>{{ employeeName(event.employeeId) }}</td>
+                          <td>{{ event.eventType }}</td>
+                          <td><span class="badge muted">{{ event.recognitionStatus }}</span></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <div class="empty-state">
+                  <strong>Chưa có sự kiện camera</strong>
+                  <span>Mock camera hoặc event AI mới sẽ được liệt kê tại khu vực này.</span>
+                </div>
+              }
             </div>
           </section>
         }
 
         @if (activeTab() === 'profile') {
-          <section class="panel">
-            <h2>Hồ sơ cá nhân</h2>
+          <section class="panel page-panel">
+            <div class="section-intro">
+              <div>
+                <span class="eyebrow">My workspace</span>
+                <h2>Hồ sơ cá nhân</h2>
+                <p>Thông tin nhân viên, lịch làm việc và đơn từ cá nhân trong cùng một màn hình.</p>
+              </div>
+            </div>
+
             <div class="two-col">
               <div class="panel nested">
                 <h3>Thông tin nhân viên</h3>
-                <p><strong>{{ profile()?.employee?.fullName || currentUser()?.fullName }}</strong></p>
-                <p>Mã NV: {{ profile()?.employee?.code || '-' }}</p>
-                <p>Email: {{ profile()?.employee?.email || '-' }}</p>
-                <p>Điện thoại: {{ profile()?.employee?.phone || '-' }}</p>
-                <p>Chức vụ: {{ profile()?.employee?.position || '-' }}</p>
-                <p>Phòng ban: {{ profile()?.department?.name || '-' }}</p>
-                <p>Tài khoản: {{ profile()?.account?.username || currentUser()?.username }}</p>
+                <div class="detail-list">
+                  <p><strong>{{ profile()?.employee?.fullName || currentUser()?.fullName }}</strong></p>
+                  <p>Mã NV: {{ profile()?.employee?.code || '-' }}</p>
+                  <p>Email: {{ profile()?.employee?.email || '-' }}</p>
+                  <p>Điện thoại: {{ profile()?.employee?.phone || '-' }}</p>
+                  <p>Chức vụ: {{ profile()?.employee?.position || '-' }}</p>
+                  <p>Phòng ban: {{ profile()?.department?.name || '-' }}</p>
+                  <p>Tài khoản: {{ profile()?.account?.username || currentUser()?.username }}</p>
+                </div>
               </div>
               <div class="panel nested">
-                <h3>Lịch cá nhân / đội phụ trách</h3>
-                <div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Ghi chú</th></tr></thead><tbody>@for (schedule of mySchedules(); track schedule.id) { <tr><td>{{ schedule.workDate }}</td><td>{{ employeeName(schedule.employeeId) }}</td><td>{{ shiftName(schedule.shiftId) }}</td><td>{{ schedule.note }}</td></tr> }</tbody></table></div>
+                <div class="section-subhead">
+                  <h3>Lịch cá nhân / đội phụ trách</h3>
+                  <span class="hint inline">Các lịch đang được gán</span>
+                </div>
+                @if (mySchedules().length) {
+                  <div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Ghi chú</th></tr></thead><tbody>@for (schedule of mySchedules(); track schedule.id) { <tr><td>{{ schedule.workDate }}</td><td>{{ employeeName(schedule.employeeId) }}</td><td>{{ shiftName(schedule.shiftId) }}</td><td>{{ schedule.note }}</td></tr> }</tbody></table></div>
+                } @else {
+                  <div class="empty-state compact-empty"><strong>Chưa có lịch làm việc</strong><span>Lịch mới được phân công sẽ hiển thị tại đây.</span></div>
+                }
               </div>
             </div>
             <div class="panel nested top-gap">
-              <h3>Đơn cá nhân</h3>
-              <div class="table-wrap"><table><thead><tr><th>Loại</th><th>Tiêu đề</th><th>Ngày</th><th>Trạng thái</th></tr></thead><tbody>@for (request of profile()?.requests || []; track request.id) { <tr><td>{{ request.type }}</td><td>{{ request.title }}</td><td>{{ request.fromDate }} → {{ request.toDate }}</td><td><span class="badge">{{ request.status }}</span></td></tr> }</tbody></table></div>
+              <div class="section-subhead">
+                <h3>Đơn cá nhân</h3>
+                <span class="hint inline">Theo dõi trạng thái các đơn đã tạo</span>
+              </div>
+              @if ((profile()?.requests || []).length) {
+                <div class="table-wrap"><table><thead><tr><th>Loại</th><th>Tiêu đề</th><th>Ngày</th><th>Trạng thái</th></tr></thead><tbody>@for (request of profile()?.requests || []; track request.id) { <tr><td>{{ request.type }}</td><td>{{ request.title }}</td><td>{{ request.fromDate }} → {{ request.toDate }}</td><td><span class="badge">{{ request.status }}</span></td></tr> }</tbody></table></div>
+              } @else {
+                <div class="empty-state"><strong>Chưa có đơn cá nhân</strong><span>Tạo đơn nghỉ phép, OT hoặc giải trình để bắt đầu theo dõi.</span></div>
+              }
             </div>
           </section>
         }
 
         @if (activeTab() === 'accounts') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Admin tools</span>
                 <h2>Quản lý tài khoản</h2>
                 <p>Quản trị tài khoản đăng nhập, phân quyền và liên kết nhân viên.</p>
               </div>
               <button type="button" (click)="openCreateModal('account')">Tạo tài khoản</button>
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Username</th><th>Họ tên</th><th>Role</th><th>Status</th><th>Nhân viên</th><th></th></tr></thead><tbody>@for (account of accounts(); track account.id) { <tr><td>{{ account.username }}</td><td>{{ account.fullName }}</td><td>{{ account.role }}</td><td><span class="badge">{{ account.status }}</span></td><td>{{ account.employeeId ? employeeName(account.employeeId) : '-' }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditAccount(account)">Sửa</button><button type="button" class="small ghost" (click)="toggleAccountStatus(account)">{{ account.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt' }}</button></div></td></tr> }</tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Username</th><th>Họ tên</th><th>Role</th><th>Status</th><th>Nhân viên</th><th></th></tr></thead><tbody>@for (account of accounts(); track account.id) { <tr><td>{{ account.username }}</td><td>{{ account.fullName }}</td><td><span class="badge muted">{{ account.role }}</span></td><td><span class="badge">{{ account.status }}</span></td><td>{{ account.employeeId ? employeeName(account.employeeId) : '-' }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditAccount(account)">Sửa</button><button type="button" class="small ghost" (click)="toggleAccountStatus(account)">{{ account.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt' }}</button></div></td></tr> }</tbody></table></div>
           </section>
         }
 
         @if (activeTab() === 'employees') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">People</span>
                 <h2>Quản lý nhân viên</h2>
                 <p>Quản lý hồ sơ nhân sự, phòng ban và cấp quản lý trực tiếp.</p>
               </div>
@@ -124,9 +242,10 @@
         }
 
         @if (activeTab() === 'departments') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Organization</span>
                 <h2>Quản lý phòng ban</h2>
                 <p>Tổ chức cơ cấu đơn vị, phòng ban cha và mã phòng ban chuẩn hóa.</p>
               </div>
@@ -139,22 +258,24 @@
         }
 
         @if (activeTab() === 'shifts') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Shift settings</span>
                 <h2>Ca làm việc</h2>
                 <p>Cấu hình khung giờ làm việc và chính sách đi muộn theo từng ca.</p>
               </div>
               <button type="button" (click)="openCreateModal('shift')">Thêm ca làm việc</button>
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên ca</th><th>Thời gian</th><th>Grace</th><th></th></tr></thead><tbody>@for (shift of shifts(); track shift.id) { <tr><td>{{ shift.code }}</td><td>{{ shift.name }}</td><td>{{ shift.startTime }} - {{ shift.endTime }}</td><td>{{ shift.lateGraceMinutes }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditShift(shift)">Sửa</button><button type="button" class="small ghost" (click)="deleteShift(shift.id)">Xóa</button></div></td></tr> }</tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên ca</th><th>Thời gian</th><th>Grace</th><th></th></tr></thead><tbody>@for (shift of shifts(); track shift.id) { <tr><td>{{ shift.code }}</td><td>{{ shift.name }}</td><td>{{ shift.startTime }} - {{ shift.endTime }}</td><td>{{ shift.lateGraceMinutes }} phút</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditShift(shift)">Sửa</button><button type="button" class="small ghost" (click)="deleteShift(shift.id)">Xóa</button></div></td></tr> }</tbody></table></div>
           </section>
         }
 
         @if (activeTab() === 'schedules') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Planning</span>
                 <h2>Phân công lịch</h2>
                 <p>Phân bổ lịch làm việc theo nhân viên, ca và ngày thực hiện.</p>
               </div>
@@ -165,9 +286,10 @@
         }
 
         @if (activeTab() === 'attendance') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Attendance</span>
                 <h2>Chấm công</h2>
                 <p>Theo dõi trạng thái công, tự chấm công nhanh và xử lý các bản ghi cần giải trình.</p>
               </div>
@@ -176,52 +298,69 @@
                 <button type="button" class="ghost" (click)="openAttendanceModal('CHECK_OUT')">Check-out</button>
               </div>
             </div>
+
             <div class="stats-grid compact-grid">
               <div class="stat-card"><span>Tổng bản ghi</span><strong>{{ attendanceSummary().total }}</strong></div>
               <div class="stat-card"><span>Đúng giờ</span><strong>{{ attendanceSummary().onTime }}</strong></div>
               <div class="stat-card"><span>Đi muộn</span><strong>{{ attendanceSummary().late }}</strong></div>
               <div class="stat-card"><span>Thiếu dữ liệu</span><strong>{{ attendanceSummary().incomplete }}</strong></div>
             </div>
-            <div class="form-grid filter-grid top-gap">
-              <label>Nhân viên
-                <select [(ngModel)]="attendanceFilter.employeeId">
-                  <option value="">Tất cả</option>
-                  @for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }
-                </select>
-              </label>
-              <label>Trạng thái
-                <select [(ngModel)]="attendanceFilter.status">
-                  <option value="">Tất cả</option>
-                  <option value="ON_TIME">Đúng giờ</option>
-                  <option value="LATE">Đi muộn</option>
-                  <option value="INCOMPLETE">Thiếu dữ liệu</option>
-                </select>
-              </label>
-              <label class="full-width">Tìm nhanh
-                <input [(ngModel)]="attendanceFilter.keyword" placeholder="Tên nhân viên, ngày, nguồn..." />
-              </label>
+
+            <div class="toolbar-card top-gap">
+              <div class="toolbar-head">
+                <div>
+                  <h3>Bộ lọc nhanh</h3>
+                  <p>Thu hẹp danh sách theo nhân viên, trạng thái hoặc từ khóa.</p>
+                </div>
+              </div>
+              <div class="form-grid filter-grid no-margin">
+                <label>Nhân viên
+                  <select [(ngModel)]="attendanceFilter.employeeId">
+                    <option value="">Tất cả</option>
+                    @for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }
+                  </select>
+                </label>
+                <label>Trạng thái
+                  <select [(ngModel)]="attendanceFilter.status">
+                    <option value="">Tất cả</option>
+                    <option value="ON_TIME">Đúng giờ</option>
+                    <option value="LATE">Đi muộn</option>
+                    <option value="INCOMPLETE">Thiếu dữ liệu</option>
+                  </select>
+                </label>
+                <label class="full-width">Tìm nhanh
+                  <input [(ngModel)]="attendanceFilter.keyword" placeholder="Tên nhân viên, ngày, nguồn..." />
+                </label>
+              </div>
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Ngày</th><th>Giờ vào</th><th>Giờ ra</th><th>Nguồn</th><th>Trạng thái</th><th>Giải trình</th><th></th></tr></thead><tbody>@for (attendance of filteredAttendances(); track attendance.id) { <tr><td>{{ employeeName(attendance.employeeId) }}</td><td>{{ attendance.workDate }}</td><td>{{ attendance.checkIn || '-' }}</td><td>{{ attendance.checkOut || '-' }}</td><td>{{ attendanceSourceLabel(attendance.source) }}</td><td><span [class]="attendanceStatusClass(attendance.status)">{{ attendanceStatusLabel(attendance.status) }}</span></td><td>@if (shouldSuggestExplanation(attendance)) { @if (hasExplanationRequest(attendance)) { <span class="badge muted">Đã có giải trình</span> } @else { <button type="button" class="small ghost" (click)="explainAttendance(attendance)">Tạo giải trình</button> } } @else { <span class="hint inline">Không cần</span> }</td><td><div class="row-actions">@if (canManageAttendance()) { <button type="button" class="small" (click)="openEditAttendance(attendance)">Điều chỉnh</button> }</div></td></tr> }</tbody></table></div>
+
+            @if (filteredAttendances().length) {
+              <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Ngày</th><th>Giờ vào</th><th>Giờ ra</th><th>Nguồn</th><th>Trạng thái</th><th>Giải trình</th><th></th></tr></thead><tbody>@for (attendance of filteredAttendances(); track attendance.id) { <tr><td>{{ employeeName(attendance.employeeId) }}</td><td>{{ attendance.workDate }}</td><td>{{ attendance.checkIn || '-' }}</td><td>{{ attendance.checkOut || '-' }}</td><td>{{ attendanceSourceLabel(attendance.source) }}</td><td><span [class]="attendanceStatusClass(attendance.status)">{{ attendanceStatusLabel(attendance.status) }}</span></td><td>@if (shouldSuggestExplanation(attendance)) { @if (hasExplanationRequest(attendance)) { <span class="badge muted">Đã có giải trình</span> } @else { <button type="button" class="small ghost" (click)="explainAttendance(attendance)">Tạo giải trình</button> } } @else { <span class="hint inline">Không cần</span> }</td><td><div class="row-actions">@if (canManageAttendance()) { <button type="button" class="small" (click)="openEditAttendance(attendance)">Điều chỉnh</button> }</div></td></tr> }</tbody></table></div>
+            } @else {
+              <div class="empty-state"><strong>Không có bản ghi phù hợp</strong><span>Hãy đổi bộ lọc hoặc tạo thêm dữ liệu chấm công để tiếp tục.</span></div>
+            }
           </section>
         }
 
         @if (activeTab() === 'requests') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Requests</span>
                 <h2>Đơn từ / duyệt đơn</h2>
                 <p>Tạo, chỉnh sửa và duyệt đơn qua popup tập trung để giảm nhiễu màn hình.</p>
               </div>
               <button type="button" (click)="openCreateModal('request')">Tạo đơn từ</button>
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Loại</th><th>Tiêu đề</th><th>Trạng thái</th><th>Reviewer</th><th></th></tr></thead><tbody>@for (request of requests(); track request.id) { <tr><td>{{ employeeName(request.employeeId) }}</td><td>{{ request.type }}</td><td>{{ request.title }}</td><td><span class="badge">{{ request.status }}</span></td><td>{{ request.reviewer || '-' }}</td><td><div class="row-actions">@if (canEditRequest(request)) { <button type="button" class="small" (click)="openEditRequest(request)">Sửa</button> } @if (canSubmitRequest(request)) { <button type="button" class="small ghost" (click)="submitRequest(request.id)">Gửi đơn</button> } @if (canDeleteRequest(request)) { <button type="button" class="small ghost" (click)="deleteRequest(request.id)">Xóa</button> } @if (canReviewRequest(request)) { <button type="button" class="small" (click)="updateRequestStatus(request.id, 'APPROVED')">Duyệt</button><button type="button" class="small ghost" (click)="updateRequestStatus(request.id, 'REJECTED')">Từ chối</button> }</div></td></tr> }</tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Loại</th><th>Tiêu đề</th><th>Trạng thái</th><th>Reviewer</th><th></th></tr></thead><tbody>@for (request of requests(); track request.id) { <tr><td>{{ employeeName(request.employeeId) }}</td><td><span class="badge muted">{{ request.type }}</span></td><td>{{ request.title }}</td><td><span class="badge">{{ request.status }}</span></td><td>{{ request.reviewer || '-' }}</td><td><div class="row-actions">@if (canEditRequest(request)) { <button type="button" class="small" (click)="openEditRequest(request)">Sửa</button> } @if (canSubmitRequest(request)) { <button type="button" class="small ghost" (click)="submitRequest(request.id)">Gửi đơn</button> } @if (canDeleteRequest(request)) { <button type="button" class="small ghost" (click)="deleteRequest(request.id)">Xóa</button> } @if (canReviewRequest(request)) { <button type="button" class="small" (click)="updateRequestStatus(request.id, 'APPROVED')">Duyệt</button><button type="button" class="small ghost" (click)="updateRequestStatus(request.id, 'REJECTED')">Từ chối</button> }</div></td></tr> }</tbody></table></div>
           </section>
         }
 
         @if (activeTab() === 'notifications') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Communication</span>
                 <h2>Thông báo nội bộ</h2>
                 <p>Gửi thông báo theo phạm vi toàn công ty, phòng ban hoặc nhân viên cụ thể.</p>
               </div>
@@ -229,21 +368,39 @@
                 @if (canCreateNotification()) {
                   <button type="button" (click)="openCreateModal('notification')">Tạo thông báo</button>
                 }
-                <span class="hint inline">Chưa đọc: {{ myUnreadNotificationCount() }}</span>
+                <span class="badge muted">Chưa đọc: {{ myUnreadNotificationCount() }}</span>
               </div>
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Tiêu đề</th><th>Scope</th><th>Người tạo</th><th>Ngày tạo</th><th></th></tr></thead><tbody>@for (item of notifications(); track item.id) { <tr><td>{{ item.title }}<br /><small>{{ item.message }}</small></td><td>{{ item.scope }}</td><td>{{ item.createdBy }}</td><td>{{ item.createdAt | date: 'short' }}</td><td><button type="button" class="small ghost" (click)="markNotificationRead(item.id)">Đánh dấu đã đọc</button></td></tr> }</tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Tiêu đề</th><th>Scope</th><th>Người tạo</th><th>Ngày tạo</th><th></th></tr></thead><tbody>@for (item of notifications(); track item.id) { <tr><td>{{ item.title }}<br /><small>{{ item.message }}</small></td><td><span class="badge muted">{{ item.scope }}</span></td><td>{{ item.createdBy }}</td><td>{{ item.createdAt | date: 'short' }}</td><td><button type="button" class="small ghost" (click)="markNotificationRead(item.id)">Đánh dấu đã đọc</button></td></tr> }</tbody></table></div>
           </section>
         }
 
         @if (activeTab() === 'reports') {
-          <section class="panel"><h2>Báo cáo chấm công tháng</h2><div class="form-grid filter-grid"><label>Tháng <input [(ngModel)]="reportFilter.month" type="month" /></label><label>Nhân viên <select [(ngModel)]="reportFilter.employeeId"><option value="">Tất cả</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }</select></label></div><div class="actions"><button type="button" (click)="loadMonthlyReport()">Tải báo cáo</button><button type="button" class="ghost" (click)="exportMonthlyCsv()">Export CSV</button></div><div class="stats-grid"><div class="stat-card"><span>Tổng nhân viên</span><strong>{{ monthlySummary()?.employeeSummary?.length || 0 }}</strong></div><div class="stat-card"><span>Tổng ngày công</span><strong>{{ reportTotalWorkDays() }}</strong></div><div class="stat-card"><span>Tổng đi muộn</span><strong>{{ reportTotalLateCount() }}</strong></div></div><h3>Tổng hợp theo nhân viên</h3><div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ngày công</th><th>Giờ công</th><th>OT duyệt</th><th>Phép duyệt</th><th>Đi muộn</th></tr></thead><tbody>@for (row of monthlySummary()?.employeeSummary || []; track row.employeeId) { <tr><td>{{ row.employeeName }}</td><td>{{ row.departmentName }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.approvedOtRequests }}</td><td>{{ row.approvedLeaveRequests }}</td><td>{{ row.lateCount }}</td></tr> }</tbody></table></div><h3>Tổng hợp theo phòng ban</h3><div class="table-wrap"><table><thead><tr><th>Phòng ban</th><th>Số nhân viên</th><th>Ngày công</th><th>Giờ công</th><th>Đi muộn</th><th>Chưa đủ công</th></tr></thead><tbody>@for (row of monthlySummary()?.departmentSummary || []; track row.departmentId) { <tr><td>{{ row.departmentName }}</td><td>{{ row.employeeCount }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.lateCount }}</td><td>{{ row.incompleteCount }}</td></tr> }</tbody></table></div><h3>Chi tiết theo ngày</h3><div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Vào/Ra</th><th>Giờ công</th><th>Face events</th><th>Trạng thái</th></tr></thead><tbody>@for (row of monthlySummary()?.details || []; track row.attendanceId) { <tr><td>{{ row.workDate }}</td><td>{{ row.employeeName }}</td><td>{{ row.shiftCode || '-' }}</td><td>{{ row.checkIn || '-' }} / {{ row.checkOut || '-' }}</td><td>{{ workedHours(row.workedMinutes) }}</td><td>{{ row.faceEventCount }}</td><td><span class="badge">{{ row.status }}</span></td></tr> }</tbody></table></div></section>
+          <section class="panel page-panel">
+            <div class="section-intro">
+              <div>
+                <span class="eyebrow">Reports</span>
+                <h2>Báo cáo chấm công tháng</h2>
+                <p>Chọn kỳ báo cáo và xuất nhanh dữ liệu CSV khi cần đối soát.</p>
+              </div>
+            </div>
+            <div class="toolbar-card">
+              <div class="form-grid filter-grid no-margin">
+                <label>Tháng <input [(ngModel)]="reportFilter.month" type="month" /></label>
+                <label>Nhân viên <select [(ngModel)]="reportFilter.employeeId"><option value="">Tất cả</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }</select></label>
+              </div>
+              <div class="actions top-gap"><button type="button" (click)="loadMonthlyReport()">Tải báo cáo</button><button type="button" class="ghost" (click)="exportMonthlyCsv()">Export CSV</button></div>
+            </div>
+            <div class="stats-grid"><div class="stat-card"><span>Tổng nhân viên</span><strong>{{ monthlySummary()?.employeeSummary?.length || 0 }}</strong></div><div class="stat-card"><span>Tổng ngày công</span><strong>{{ reportTotalWorkDays() }}</strong></div><div class="stat-card"><span>Tổng đi muộn</span><strong>{{ reportTotalLateCount() }}</strong></div></div>
+            <h3>Tổng hợp theo nhân viên</h3><div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ngày công</th><th>Giờ công</th><th>OT duyệt</th><th>Phép duyệt</th><th>Đi muộn</th></tr></thead><tbody>@for (row of monthlySummary()?.employeeSummary || []; track row.employeeId) { <tr><td>{{ row.employeeName }}</td><td>{{ row.departmentName }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.approvedOtRequests }}</td><td>{{ row.approvedLeaveRequests }}</td><td>{{ row.lateCount }}</td></tr> }</tbody></table></div><h3>Tổng hợp theo phòng ban</h3><div class="table-wrap"><table><thead><tr><th>Phòng ban</th><th>Số nhân viên</th><th>Ngày công</th><th>Giờ công</th><th>Đi muộn</th><th>Chưa đủ công</th></tr></thead><tbody>@for (row of monthlySummary()?.departmentSummary || []; track row.departmentId) { <tr><td>{{ row.departmentName }}</td><td>{{ row.employeeCount }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.lateCount }}</td><td>{{ row.incompleteCount }}</td></tr> }</tbody></table></div><h3>Chi tiết theo ngày</h3><div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Vào/Ra</th><th>Giờ công</th><th>Face events</th><th>Trạng thái</th></tr></thead><tbody>@for (row of monthlySummary()?.details || []; track row.attendanceId) { <tr><td>{{ row.workDate }}</td><td>{{ row.employeeName }}</td><td>{{ row.shiftCode || '-' }}</td><td>{{ row.checkIn || '-' }} / {{ row.checkOut || '-' }}</td><td>{{ workedHours(row.workedMinutes) }}</td><td>{{ row.faceEventCount }}</td><td><span class="badge">{{ row.status }}</span></td></tr> }</tbody></table></div>
+          </section>
         }
 
         @if (activeTab() === 'camera') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Camera simulation</span>
                 <h2>Mock camera / AI chấm công</h2>
                 <p>Mô phỏng sự kiện camera trong popup riêng, giữ nguyên flow API hiện tại.</p>
               </div>
@@ -257,9 +414,10 @@
         }
 
         @if (activeTab() === 'devices') {
-          <section class="panel">
+          <section class="panel page-panel">
             <div class="panel-head">
               <div>
+                <span class="eyebrow">Devices</span>
                 <h2>Thiết bị chấm công / face device mock</h2>
                 <p>Quản trị thiết bị chấm công, camera và trạng thái đồng bộ từ popup.</p>
               </div>
@@ -270,11 +428,33 @@
         }
 
         @if (activeTab() === 'audit') {
-          <section class="panel"><h2>Audit log</h2><div class="form-grid filter-grid"><label>Action <input [(ngModel)]="auditFilter.action" /></label><label>Entity <input [(ngModel)]="auditFilter.entity" /></label><label>Actor <input [(ngModel)]="auditFilter.actor" /></label><label class="full-width">Search <input [(ngModel)]="auditFilter.search" /></label></div><div class="actions"><button type="button" (click)="loadAuditLogs()">Lọc log</button></div><div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Action</th><th>Entity</th><th>Actor</th><th>Mô tả</th><th></th></tr></thead><tbody>@for (log of auditLogs(); track log.id) { <tr><td>{{ log.createdAt | date: 'short' }}</td><td>{{ log.action }}</td><td>{{ log.entity }}</td><td>{{ log.actor }} ({{ log.actorRole }})</td><td>{{ log.summary }}</td><td><button type="button" class="small ghost" (click)="openAuditDetail(log)">Metadata</button></td></tr> }</tbody></table></div></section>
+          <section class="panel page-panel">
+            <div class="section-intro">
+              <div>
+                <span class="eyebrow">Audit</span>
+                <h2>Audit log</h2>
+                <p>Lọc nhanh theo action, entity, actor hoặc từ khóa để tra cứu lịch sử thao tác.</p>
+              </div>
+            </div>
+            <div class="toolbar-card">
+              <div class="form-grid filter-grid no-margin"><label>Action <input [(ngModel)]="auditFilter.action" /></label><label>Entity <input [(ngModel)]="auditFilter.entity" /></label><label>Actor <input [(ngModel)]="auditFilter.actor" /></label><label class="full-width">Search <input [(ngModel)]="auditFilter.search" /></label></div>
+              <div class="actions top-gap"><button type="button" (click)="loadAuditLogs()">Lọc log</button></div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Action</th><th>Entity</th><th>Actor</th><th>Mô tả</th><th></th></tr></thead><tbody>@for (log of auditLogs(); track log.id) { <tr><td>{{ log.createdAt | date: 'short' }}</td><td>{{ log.action }}</td><td>{{ log.entity }}</td><td>{{ log.actor }} ({{ log.actorRole }})</td><td>{{ log.summary }}</td><td><button type="button" class="small ghost" (click)="openAuditDetail(log)">Metadata</button></td></tr> }</tbody></table></div>
+          </section>
         }
 
         @if (activeTab() === 'forgot-password') {
-          <section class="panel"><h2>Quên mật khẩu / gửi OTP qua email</h2><div class="two-col"><div class="panel nested"><h3>Bước 1 - Yêu cầu OTP</h3><label>Tài khoản hoặc email <input [(ngModel)]="forgotPasswordForm.identifier" /></label><button type="button" (click)="requestResetOtp()">Gửi OTP</button>@if (forgotPasswordState().delivery) { <p class="hint">OTP gửi tới: {{ forgotPasswordState().delivery }}</p> } @if (forgotPasswordState().mailEnabled) { <p class="hint">Hệ thống đang gửi OTP qua email thật. Kiểm tra inbox/spam và nhập mã thủ công ở bước 2.</p> } @if (!forgotPasswordState().mailEnabled && forgotPasswordState().mockOtp) { <p class="hint">SMTP chưa bật nên OTP hiển thị tạm tại đây: <strong>{{ forgotPasswordState().mockOtp }}</strong></p> }</div><div class="panel nested"><h3>Bước 2 - Xác thực OTP</h3><label>Session ID <input [(ngModel)]="otpForm.sessionId" type="number" /></label><label>OTP code <input [(ngModel)]="otpForm.otpCode" /></label><button type="button" (click)="verifyOtp()">Xác thực OTP</button></div></div><div class="panel nested top-gap"><h3>Bước 3 - Đặt mật khẩu mới</h3><div class="form-grid two-up filter-grid"><label>Reset token <input [(ngModel)]="otpForm.resetToken" /></label><label>Mật khẩu mới <input [(ngModel)]="otpForm.newPassword" type="password" /></label></div><button type="button" (click)="resetPassword()">Đổi mật khẩu</button></div></section>
+          <section class="panel page-panel">
+            <div class="section-intro">
+              <div>
+                <span class="eyebrow">Recovery</span>
+                <h2>Quên mật khẩu / gửi OTP qua email</h2>
+                <p>Đi theo 3 bước rõ ràng: yêu cầu OTP, xác thực và đặt mật khẩu mới.</p>
+              </div>
+            </div>
+            <div class="two-col"><div class="panel nested"><h3>Bước 1 - Yêu cầu OTP</h3><label>Tài khoản hoặc email <input [(ngModel)]="forgotPasswordForm.identifier" /></label><button type="button" (click)="requestResetOtp()">Gửi OTP</button>@if (forgotPasswordState().delivery) { <p class="hint">OTP gửi tới: {{ forgotPasswordState().delivery }}</p> } @if (forgotPasswordState().mailEnabled) { <p class="hint">Hệ thống đang gửi OTP qua email thật. Kiểm tra inbox/spam và nhập mã thủ công ở bước 2.</p> } @if (!forgotPasswordState().mailEnabled && forgotPasswordState().mockOtp) { <p class="hint">SMTP chưa bật nên OTP hiển thị tạm tại đây: <strong>{{ forgotPasswordState().mockOtp }}</strong></p> }</div><div class="panel nested"><h3>Bước 2 - Xác thực OTP</h3><label>Session ID <input [(ngModel)]="otpForm.sessionId" type="number" /></label><label>OTP code <input [(ngModel)]="otpForm.otpCode" /></label><button type="button" (click)="verifyOtp()">Xác thực OTP</button></div></div><div class="panel nested top-gap"><h3>Bước 3 - Đặt mật khẩu mới</h3><div class="form-grid two-up filter-grid"><label>Reset token <input [(ngModel)]="otpForm.resetToken" /></label><label>Mật khẩu mới <input [(ngModel)]="otpForm.newPassword" type="password" /></label></div><button type="button" (click)="resetPassword()">Đổi mật khẩu</button></div>
+          </section>
         }
       </main>
     </div>

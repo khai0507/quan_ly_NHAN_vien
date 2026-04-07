@@ -444,7 +444,28 @@ export class App {
   }
   protected employeeName(employeeId: number) { return this.employeeById(employeeId)?.fullName ?? `#${employeeId}`; }
   protected departmentName(departmentId: number | null) { return this.departments().find((item) => item.id === departmentId)?.name ?? '-'; }
-  protected departmentStatusLabel(status: Department['status']) { return status === 'ACTIVE' ? '?ang ho?t ??ng' : '?? v? hi?u h?a'; }
+  protected tabLabel(tab: TabKey) { return this.visibleTabs().find((item) => item.key === tab)?.label ?? 'Tổng quan'; }
+  protected tabDescription(tab: TabKey) {
+    const descriptions: Record<TabKey, string> = {
+      dashboard: 'Nhìn nhanh số liệu và hoạt động mới.',
+      profile: 'Hồ sơ, lịch làm việc và đơn cá nhân.',
+      accounts: 'Phân quyền và tài khoản đăng nhập.',
+      employees: 'Danh sách nhân sự và thông tin hồ sơ.',
+      departments: 'Cấu trúc phòng ban và trạng thái hoạt động.',
+      shifts: 'Khung giờ làm việc và grace time.',
+      schedules: 'Phân công lịch theo người và ca.',
+      attendance: 'Bản ghi công, check-in/out và giải trình.',
+      requests: 'Tạo đơn, gửi đơn và duyệt đơn.',
+      notifications: 'Thông báo nội bộ theo phạm vi.',
+      reports: 'Tổng hợp công theo tháng và xuất CSV.',
+      camera: 'Mock event camera và nhận diện.',
+      devices: 'Thiết bị chấm công và trạng thái sync.',
+      audit: 'Lịch sử thao tác và metadata.',
+      'forgot-password': 'Khôi phục mật khẩu bằng OTP.'
+    };
+    return descriptions[tab];
+  }
+  protected departmentStatusLabel(status: Department['status']) { return status === 'ACTIVE' ? 'Đang hoạt động' : 'Đã vô hiệu hóa'; }
   protected departmentStatusClass(status: Department['status']) { return status === 'ACTIVE' ? 'badge' : 'badge muted'; }
   protected canEditDepartmentParent(candidate: Department) { return candidate.status === 'ACTIVE' && candidate.id !== this.editingDepartmentId(); }
   protected shiftName(shiftId: number) { return this.shifts().find((item) => item.id === shiftId)?.name ?? `#${shiftId}`; }
