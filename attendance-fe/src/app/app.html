@@ -500,6 +500,34 @@
     <div class="modal-backdrop" (click)="closeModal('attendance')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Chấm công</p><h3>{{ editingAttendanceId() ? 'Điều chỉnh bản ghi chấm công' : (attendanceAction() === 'CHECK_IN' ? 'Check-in nhân viên' : 'Check-out nhân viên') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('attendance')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>{{ editingAttendanceId() ? 'Cập nhật dữ liệu công' : (attendanceAction() === 'CHECK_IN' ? 'Thông tin check-in' : 'Thông tin check-out') }}</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="attendanceForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ngày <input [(ngModel)]="attendanceForm.workDate" type="date" /></label><label>Giờ vào <input [(ngModel)]="attendanceForm.checkIn" type="time" /></label><label>Giờ ra <input [(ngModel)]="attendanceForm.checkOut" type="time" /></label>@if (canManageAttendance()) { <label class="full-width">Nguồn dữ liệu <select [(ngModel)]="attendanceForm.source"><option value="SELF_SERVICE">Tự chấm công</option><option value="CAMERA_AI">Camera AI</option><option value="MANUAL">Điều chỉnh tay</option></select></label> }</div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('attendance')">Hủy</button><button type="button" (click)="runAttendanceAction()">{{ editingAttendanceId() ? 'Lưu điều chỉnh' : (attendanceAction() === 'CHECK_IN' ? 'Xác nhận check-in' : 'Xác nhận check-out') }}</button></div></section></div>
   }
 
+  @if (pendingAccountPromptEmployee()) {
+    <div class="modal-backdrop" (click)="dismissAccountPrompt()">
+      <section class="modal-dialog confirm-dialog" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <div>
+            <p class="modal-kicker">Tạo tài khoản</p>
+            <h3>Tạo tài khoản cho nhân viên mới?</h3>
+          </div>
+          <button type="button" class="ghost small" (click)="dismissAccountPrompt()">Đóng</button>
+        </div>
+        <div class="modal-body">
+          <div class="confirm-copy">
+            <strong>{{ pendingAccountPromptEmployee()?.fullName }}</strong>
+            <p>Nhân viên đã được tạo thành công. Anh có muốn tạo luôn tài khoản đăng nhập cho nhân viên này không?</p>
+            <div class="confirm-meta">
+              <span class="badge muted">{{ pendingAccountPromptEmployee()?.code }}</span>
+              <span class="badge muted">{{ pendingAccountPromptEmployee()?.email }}</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="ghost" (click)="dismissAccountPrompt()">Để sau</button>
+          <button type="button" (click)="openAccountPromptForCreatedEmployee()">Tạo tài khoản ngay</button>
+        </div>
+      </section>
+    </div>
+  }
+
   @if (selectedAuditLog()) {
     <div class="modal-backdrop" (click)="closeAuditDetail()"><section class="modal-dialog modal-lg" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Audit log</p><h3>Chi tiết log #{{ selectedAuditLog()?.id }}</h3></div><button type="button" class="ghost small" (click)="closeAuditDetail()">Đóng</button></div><div class="modal-body"><pre class="json-box">{{ json(selectedAuditLog()?.metadata) }}</pre></div></section></div>
   }

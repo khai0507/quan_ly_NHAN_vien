@@ -878,6 +878,10 @@ td small {
   width: min(1080px, 100%);
 }
 
+.modal-dialog.confirm-dialog {
+  width: min(520px, 100%);
+}
+
 .modal-header,
 .modal-footer {
   position: relative;
@@ -916,6 +920,26 @@ td small {
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+
+.confirm-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.confirm-copy strong {
+  font-size: 1.05rem;
+}
+
+.confirm-copy p {
+  margin: 0;
+}
+
+.confirm-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 
 .form-section h4 {

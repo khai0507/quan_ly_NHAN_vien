@@ -66,6 +66,7 @@ export class App {
   protected readonly demoAccounts = signal<DemoAccount[]>(this.readJson('attendance_demo_accounts') ?? []);
   protected readonly selectedAuditLog = signal<AuditLog | null>(null);
   protected readonly selectedCameraEmployeeId = signal<number | null>(null);
+  protected readonly pendingAccountPromptEmployee = signal<Employee | null>(null);
   protected readonly editingRequestId = signal<number | null>(null);
   protected readonly editingDepartmentId = signal<number | null>(null);
   protected readonly editingEmployeeId = signal<number | null>(null);
@@ -144,7 +145,8 @@ export class App {
     this.deviceModalOpen(),
     this.cameraModalOpen(),
     this.attendanceModalOpen(),
-    !!this.selectedAuditLog()
+    !!this.selectedAuditLog(),
+    !!this.pendingAccountPromptEmployee()
   ].some(Boolean));
 
   constructor() {
@@ -249,6 +251,7 @@ export class App {
     this.cameraModalOpen.set(false);
     this.attendanceModalOpen.set(false);
     this.selectedAuditLog.set(null);
+    this.pendingAccountPromptEmployee.set(null);
   }
 
   protected readonly activeDepartments = computed(() => this.departments().filter((department) => department.status === 'ACTIVE'));
@@ -280,9 +283,8 @@ export class App {
       this.loadDashboard();
       this.loadProfile();
 
-      if (!isEditing && employee && window.confirm('Có tạo tài khoản cho nhân viên này không?')) {
-        this.prefillAccountFormFromEmployee(employee);
-        this.openModal('account');
+      if (!isEditing && employee) {
+        this.pendingAccountPromptEmployee.set(employee);
       }
     };
 
@@ -293,6 +295,16 @@ export class App {
   protected deleteEmployee(id: number) { this.delete(`/employees/${id}`, () => { this.showSuccess('Đã xóa nhân viên.'); this.loadEmployees(); this.loadDashboard(); }); }
   protected clearEmployeeForm() { this.editingEmployeeId.set(null); this.employeeForm.code = ''; this.employeeForm.fullName = ''; this.employeeForm.dob = ''; this.employeeForm.hometown = ''; this.employeeForm.gender = 'MALE'; this.employeeForm.email = ''; this.employeeForm.phone = ''; this.employeeForm.position = ''; this.employeeForm.managerId = null; this.employeeForm.status = 'ACTIVE'; this.employeeForm.departmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; this.employeeFormErrors.set({}); }
   protected prefillAccountFormFromEmployee(employee: Employee) { this.clearAccountForm(); this.accountForm.employeeId = employee.id; this.accountForm.fullName = employee.fullName; this.accountForm.username = this.suggestUsernameFromEmployee(employee); this.accountForm.role = 'EMPLOYEE'; }
+  protected openAccountPromptForCreatedEmployee() {
+    const employee = this.pendingAccountPromptEmployee();
+    if (!employee) return;
+    this.pendingAccountPromptEmployee.set(null);
+    this.prefillAccountFormFromEmployee(employee);
+    this.openModal('account');
+  }
+  protected dismissAccountPrompt() {
+    this.pendingAccountPromptEmployee.set(null);
+  }
 
   protected saveShift() {
     const done = () => {
