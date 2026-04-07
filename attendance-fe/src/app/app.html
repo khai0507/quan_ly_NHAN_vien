@@ -1,0 +1,317 @@
+<div class="shell" [class.modal-active]="isAnyModalOpen()">
+  <header class="topbar">
+    <div>
+      <h1>Hệ thống quản lý chấm công</h1>
+      <p>Angular + Node + SQL Server/fallback · CRUD rõ hơn, báo cáo rõ hơn, mock camera + OTP + audit</p>
+    </div>
+    @if (currentUser()) {
+      <div class="user-box">
+        <strong>{{ currentUser()?.fullName }}</strong>
+        <span>{{ currentUser()?.role }}</span>
+        <span class="badge">Store: {{ dashboard()?.storeStatus?.activeDriver || 'n/a' }}</span>
+        @if (currentUser()?.role === 'ADMIN' || currentUser()?.role === 'HR') {
+          <button type="button" class="ghost" (click)="resetSeed()">Reset seed</button>
+        }
+        <button type="button" class="danger" (click)="logout()">Đăng xuất</button>
+      </div>
+    }
+  </header>
+
+  @if (!token()) {
+    <section class="login-card">
+      <h2>Đăng nhập hệ thống</h2>
+      <p>Tài khoản mẫu: admin / hr / manager / employee / employee2 — mật khẩu mặc định: 123456</p>
+      <label>Tên đăng nhập <input [(ngModel)]="loginForm.username" placeholder="username" /></label>
+      <label>Mật khẩu <input [(ngModel)]="loginForm.password" type="password" placeholder="password" /></label>
+      <button type="button" (click)="login()" [disabled]="loading()">{{ loading() ? 'Đang đăng nhập...' : 'Đăng nhập' }}</button>
+    </section>
+  } @else {
+    <div class="layout">
+      <aside class="sidebar">
+        @for (tab of visibleTabs(); track tab.key) {
+          <button type="button" [class.active]="activeTab() === tab.key" (click)="selectTab(tab.key)">{{ tab.label }}</button>
+        }
+      </aside>
+
+      <main class="content">
+        @if (errorMessage()) { <div class="alert error">{{ errorMessage() }}</div> }
+        @if (successMessage()) { <div class="alert success">{{ successMessage() }}</div> }
+
+        @if (activeTab() === 'dashboard') {
+          <section class="panel">
+            <h2>Tổng quan hệ thống</h2>
+            <div class="stats-grid">
+              @for (item of dashboard()?.counts | keyvalue; track item.key) {
+                <div class="stat-card"><span>{{ item.key }}</span><strong>{{ item.value }}</strong></div>
+              }
+            </div>
+            <div class="two-col">
+              <div class="panel nested">
+                <h3>Thông báo gần đây</h3>
+                <ul class="timeline">@for (item of dashboard()?.recentNotifications || []; track item.id) { <li><strong>{{ item.title }}</strong><span>{{ item.message }}</span></li> }</ul>
+              </div>
+              <div class="panel nested">
+                <h3>Audit log gần nhất</h3>
+                <ul class="timeline">@for (log of dashboard()?.recentLogs || []; track log.id) { <li><strong>{{ log.action }}</strong><span>{{ log.summary }}</span></li> }</ul>
+              </div>
+            </div>
+            <div class="panel nested top-gap">
+              <h3>Face events gần đây</h3>
+              <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Event</th><th>Recognition</th></tr></thead><tbody>@for (event of dashboard()?.recentFaceEvents || []; track event.id) { <tr><td>{{ event.capturedAt | date: 'short' }}</td><td>{{ employeeName(event.employeeId) }}</td><td>{{ event.eventType }}</td><td>{{ event.recognitionStatus }}</td></tr> }</tbody></table></div>
+            </div>
+          </section>
+        }
+
+        @if (activeTab() === 'profile') {
+          <section class="panel">
+            <h2>Hồ sơ cá nhân</h2>
+            <div class="two-col">
+              <div class="panel nested">
+                <h3>Thông tin nhân viên</h3>
+                <p><strong>{{ profile()?.employee?.fullName || currentUser()?.fullName }}</strong></p>
+                <p>Mã NV: {{ profile()?.employee?.code || '-' }}</p>
+                <p>Email: {{ profile()?.employee?.email || '-' }}</p>
+                <p>Điện thoại: {{ profile()?.employee?.phone || '-' }}</p>
+                <p>Chức vụ: {{ profile()?.employee?.position || '-' }}</p>
+                <p>Phòng ban: {{ profile()?.department?.name || '-' }}</p>
+                <p>Tài khoản: {{ profile()?.account?.username || currentUser()?.username }}</p>
+              </div>
+              <div class="panel nested">
+                <h3>Lịch cá nhân / đội phụ trách</h3>
+                <div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Ghi chú</th></tr></thead><tbody>@for (schedule of mySchedules(); track schedule.id) { <tr><td>{{ schedule.workDate }}</td><td>{{ employeeName(schedule.employeeId) }}</td><td>{{ shiftName(schedule.shiftId) }}</td><td>{{ schedule.note }}</td></tr> }</tbody></table></div>
+              </div>
+            </div>
+            <div class="panel nested top-gap">
+              <h3>Đơn cá nhân</h3>
+              <div class="table-wrap"><table><thead><tr><th>Loại</th><th>Tiêu đề</th><th>Ngày</th><th>Trạng thái</th></tr></thead><tbody>@for (request of profile()?.requests || []; track request.id) { <tr><td>{{ request.type }}</td><td>{{ request.title }}</td><td>{{ request.fromDate }} → {{ request.toDate }}</td><td><span class="badge">{{ request.status }}</span></td></tr> }</tbody></table></div>
+            </div>
+          </section>
+        }
+
+        @if (activeTab() === 'accounts') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Quản lý tài khoản</h2>
+                <p>Quản trị tài khoản đăng nhập, phân quyền và liên kết nhân viên.</p>
+              </div>
+              <button type="button" (click)="openCreateModal('account')">Tạo tài khoản</button>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Username</th><th>Họ tên</th><th>Role</th><th>Status</th><th>Nhân viên</th><th></th></tr></thead><tbody>@for (account of accounts(); track account.id) { <tr><td>{{ account.username }}</td><td>{{ account.fullName }}</td><td>{{ account.role }}</td><td><span class="badge">{{ account.status }}</span></td><td>{{ account.employeeId ? employeeName(account.employeeId) : '-' }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditAccount(account)">Sửa</button><button type="button" class="small ghost" (click)="toggleAccountStatus(account)">{{ account.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt' }}</button></div></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'employees') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Quản lý nhân viên</h2>
+                <p>Quản lý hồ sơ nhân sự, phòng ban và cấp quản lý trực tiếp.</p>
+              </div>
+              <button type="button" (click)="openCreateModal('employee')">Thêm nhân viên</button>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Họ tên</th><th>Email</th><th>Phòng ban</th><th>Chức vụ</th><th>Trạng thái</th><th></th></tr></thead><tbody>@for (employee of employees(); track employee.id) { <tr><td>{{ employee.code }}</td><td>{{ employee.fullName }}</td><td>{{ employee.email }}</td><td>{{ departmentName(employee.departmentId) }}</td><td>{{ employee.position }}</td><td><span class="badge">{{ employee.status }}</span></td><td><div class="row-actions"><button type="button" class="small" (click)="openEditEmployee(employee)">Sửa</button><button type="button" class="small ghost" (click)="deleteEmployee(employee.id)">Xóa</button></div></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'departments') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Quản lý phòng ban</h2>
+                <p>Tổ chức cơ cấu đơn vị, phòng ban cha và mã phòng ban chuẩn hóa.</p>
+              </div>
+              @if (canManageDepartments()) {
+                <button type="button" (click)="openCreateModal('department')">Thêm phòng ban</button>
+              }
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>Cha</th><th>Cấu trúc</th><th>Trạng thái</th><th></th></tr></thead><tbody>@for (department of departments(); track department.id) { <tr><td>{{ department.code }}</td><td>{{ department.name }}</td><td>{{ departmentName(department.parentDepartmentId) }}</td><td>{{ departmentPath(department) }}</td><td><span [class]="departmentStatusClass(department.status)">{{ departmentStatusLabel(department.status) }}</span></td><td><div class="row-actions">@if (canManageDepartments()) { <button type="button" class="small" (click)="openEditDepartment(department)">Sửa</button><button type="button" class="small ghost" (click)="toggleDepartmentStatus(department)">{{ department.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt lại' }}</button> } @else { <span class="hint inline">Chỉ xem</span> }</div></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'shifts') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Ca làm việc</h2>
+                <p>Cấu hình khung giờ làm việc và chính sách đi muộn theo từng ca.</p>
+              </div>
+              <button type="button" (click)="openCreateModal('shift')">Thêm ca làm việc</button>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên ca</th><th>Thời gian</th><th>Grace</th><th></th></tr></thead><tbody>@for (shift of shifts(); track shift.id) { <tr><td>{{ shift.code }}</td><td>{{ shift.name }}</td><td>{{ shift.startTime }} - {{ shift.endTime }}</td><td>{{ shift.lateGraceMinutes }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditShift(shift)">Sửa</button><button type="button" class="small ghost" (click)="deleteShift(shift.id)">Xóa</button></div></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'schedules') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Phân công lịch</h2>
+                <p>Phân bổ lịch làm việc theo nhân viên, ca và ngày thực hiện.</p>
+              </div>
+              <button type="button" (click)="openCreateModal('schedule')">Gán lịch làm việc</button>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Ca</th><th>Ngày</th><th>Ghi chú</th><th></th></tr></thead><tbody>@for (schedule of schedules(); track schedule.id) { <tr><td>{{ employeeName(schedule.employeeId) }}</td><td>{{ shiftName(schedule.shiftId) }}</td><td>{{ schedule.workDate }}</td><td>{{ schedule.note }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditSchedule(schedule)">Sửa</button><button type="button" class="small ghost" (click)="deleteSchedule(schedule.id)">Xóa</button></div></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'attendance') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Chấm công</h2>
+                <p>Theo dõi trạng thái công, tự chấm công nhanh và xử lý các bản ghi cần giải trình.</p>
+              </div>
+              <div class="actions compact">
+                <button type="button" (click)="openAttendanceModal('CHECK_IN')">Check-in</button>
+                <button type="button" class="ghost" (click)="openAttendanceModal('CHECK_OUT')">Check-out</button>
+              </div>
+            </div>
+            <div class="stats-grid compact-grid">
+              <div class="stat-card"><span>Tổng bản ghi</span><strong>{{ attendanceSummary().total }}</strong></div>
+              <div class="stat-card"><span>Đúng giờ</span><strong>{{ attendanceSummary().onTime }}</strong></div>
+              <div class="stat-card"><span>Đi muộn</span><strong>{{ attendanceSummary().late }}</strong></div>
+              <div class="stat-card"><span>Thiếu dữ liệu</span><strong>{{ attendanceSummary().incomplete }}</strong></div>
+            </div>
+            <div class="form-grid filter-grid top-gap">
+              <label>Nhân viên
+                <select [(ngModel)]="attendanceFilter.employeeId">
+                  <option value="">Tất cả</option>
+                  @for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }
+                </select>
+              </label>
+              <label>Trạng thái
+                <select [(ngModel)]="attendanceFilter.status">
+                  <option value="">Tất cả</option>
+                  <option value="ON_TIME">Đúng giờ</option>
+                  <option value="LATE">Đi muộn</option>
+                  <option value="INCOMPLETE">Thiếu dữ liệu</option>
+                </select>
+              </label>
+              <label class="full-width">Tìm nhanh
+                <input [(ngModel)]="attendanceFilter.keyword" placeholder="Tên nhân viên, ngày, nguồn..." />
+              </label>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Ngày</th><th>Giờ vào</th><th>Giờ ra</th><th>Nguồn</th><th>Trạng thái</th><th>Giải trình</th><th></th></tr></thead><tbody>@for (attendance of filteredAttendances(); track attendance.id) { <tr><td>{{ employeeName(attendance.employeeId) }}</td><td>{{ attendance.workDate }}</td><td>{{ attendance.checkIn || '-' }}</td><td>{{ attendance.checkOut || '-' }}</td><td>{{ attendanceSourceLabel(attendance.source) }}</td><td><span [class]="attendanceStatusClass(attendance.status)">{{ attendanceStatusLabel(attendance.status) }}</span></td><td>@if (shouldSuggestExplanation(attendance)) { @if (hasExplanationRequest(attendance)) { <span class="badge muted">Đã có giải trình</span> } @else { <button type="button" class="small ghost" (click)="explainAttendance(attendance)">Tạo giải trình</button> } } @else { <span class="hint inline">Không cần</span> }</td><td><div class="row-actions">@if (canManageAttendance()) { <button type="button" class="small" (click)="openEditAttendance(attendance)">Điều chỉnh</button> }</div></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'requests') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Đơn từ / duyệt đơn</h2>
+                <p>Tạo, chỉnh sửa và duyệt đơn qua popup tập trung để giảm nhiễu màn hình.</p>
+              </div>
+              <button type="button" (click)="openCreateModal('request')">Tạo đơn từ</button>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Loại</th><th>Tiêu đề</th><th>Trạng thái</th><th>Reviewer</th><th></th></tr></thead><tbody>@for (request of requests(); track request.id) { <tr><td>{{ employeeName(request.employeeId) }}</td><td>{{ request.type }}</td><td>{{ request.title }}</td><td><span class="badge">{{ request.status }}</span></td><td>{{ request.reviewer || '-' }}</td><td><div class="row-actions">@if (request.status === 'DRAFT') { <button type="button" class="small" (click)="openEditRequest(request)">Sửa</button><button type="button" class="small ghost" (click)="submitRequest(request.id)">Gửi đơn</button> } @if (request.status === 'DRAFT' || request.status === 'SUBMITTED') { <button type="button" class="small ghost" (click)="deleteRequest(request.id)">Xóa</button> } @if (currentUser()?.role !== 'EMPLOYEE' && request.status === 'SUBMITTED') { <button type="button" class="small" (click)="updateRequestStatus(request.id, 'APPROVED')">Duyệt</button><button type="button" class="small ghost" (click)="updateRequestStatus(request.id, 'REJECTED')">Từ chối</button> }</div></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'notifications') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Thông báo nội bộ</h2>
+                <p>Gửi thông báo theo phạm vi toàn công ty, phòng ban hoặc nhân viên cụ thể.</p>
+              </div>
+              <div class="actions compact">
+                @if (canCreateNotification()) {
+                  <button type="button" (click)="openCreateModal('notification')">Tạo thông báo</button>
+                }
+                <span class="hint inline">Chưa đọc: {{ myUnreadNotificationCount() }}</span>
+              </div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Tiêu đề</th><th>Scope</th><th>Người tạo</th><th>Ngày tạo</th><th></th></tr></thead><tbody>@for (item of notifications(); track item.id) { <tr><td>{{ item.title }}<br /><small>{{ item.message }}</small></td><td>{{ item.scope }}</td><td>{{ item.createdBy }}</td><td>{{ item.createdAt | date: 'short' }}</td><td><button type="button" class="small ghost" (click)="markNotificationRead(item.id)">Đánh dấu đã đọc</button></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'reports') {
+          <section class="panel"><h2>Báo cáo chấm công tháng</h2><div class="form-grid filter-grid"><label>Tháng <input [(ngModel)]="reportFilter.month" type="month" /></label><label>Nhân viên <select [(ngModel)]="reportFilter.employeeId"><option value="">Tất cả</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }</select></label></div><div class="actions"><button type="button" (click)="loadMonthlyReport()">Tải báo cáo</button><button type="button" class="ghost" (click)="exportMonthlyCsv()">Export CSV</button></div><div class="stats-grid"><div class="stat-card"><span>Tổng nhân viên</span><strong>{{ monthlySummary()?.employeeSummary?.length || 0 }}</strong></div><div class="stat-card"><span>Tổng ngày công</span><strong>{{ reportTotalWorkDays() }}</strong></div><div class="stat-card"><span>Tổng đi muộn</span><strong>{{ reportTotalLateCount() }}</strong></div></div><h3>Tổng hợp theo nhân viên</h3><div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ngày công</th><th>Giờ công</th><th>OT duyệt</th><th>Phép duyệt</th><th>Đi muộn</th></tr></thead><tbody>@for (row of monthlySummary()?.employeeSummary || []; track row.employeeId) { <tr><td>{{ row.employeeName }}</td><td>{{ row.departmentName }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.approvedOtRequests }}</td><td>{{ row.approvedLeaveRequests }}</td><td>{{ row.lateCount }}</td></tr> }</tbody></table></div><h3>Tổng hợp theo phòng ban</h3><div class="table-wrap"><table><thead><tr><th>Phòng ban</th><th>Số nhân viên</th><th>Ngày công</th><th>Giờ công</th><th>Đi muộn</th><th>Chưa đủ công</th></tr></thead><tbody>@for (row of monthlySummary()?.departmentSummary || []; track row.departmentId) { <tr><td>{{ row.departmentName }}</td><td>{{ row.employeeCount }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.lateCount }}</td><td>{{ row.incompleteCount }}</td></tr> }</tbody></table></div><h3>Chi tiết theo ngày</h3><div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Vào/Ra</th><th>Giờ công</th><th>Face events</th><th>Trạng thái</th></tr></thead><tbody>@for (row of monthlySummary()?.details || []; track row.attendanceId) { <tr><td>{{ row.workDate }}</td><td>{{ row.employeeName }}</td><td>{{ row.shiftCode || '-' }}</td><td>{{ row.checkIn || '-' }} / {{ row.checkOut || '-' }}</td><td>{{ workedHours(row.workedMinutes) }}</td><td>{{ row.faceEventCount }}</td><td><span class="badge">{{ row.status }}</span></td></tr> }</tbody></table></div></section>
+        }
+
+        @if (activeTab() === 'camera') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Mock camera / AI chấm công</h2>
+                <p>Mô phỏng sự kiện camera trong popup riêng, giữ nguyên flow API hiện tại.</p>
+              </div>
+              <div class="actions compact">
+                <button type="button" (click)="openCreateModal('camera')">Tạo mock event</button>
+                <button type="button" class="ghost" (click)="loadFaceEvents()">Tải lại face events</button>
+              </div>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Camera</th><th>Event</th><th>Recognition</th><th>Confidence</th></tr></thead><tbody>@for (event of faceEvents(); track event.id) { <tr><td>{{ event.capturedAt | date: 'short' }}</td><td>{{ employeeName(event.employeeId) }}</td><td>{{ event.deviceCode }} · {{ event.deviceLocation }}</td><td>{{ event.eventType }}</td><td>{{ event.recognitionStatus }}</td><td>{{ event.confidence }}</td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'devices') {
+          <section class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>Thiết bị chấm công / face device mock</h2>
+                <p>Quản trị thiết bị chấm công, camera và trạng thái đồng bộ từ popup.</p>
+              </div>
+              <button type="button" (click)="openCreateModal('device')">Thêm thiết bị</button>
+            </div>
+            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th>Vị trí</th><th>Trạng thái</th><th>Sync cuối</th><th></th></tr></thead><tbody>@for (item of attendanceDevices(); track item.id) { <tr><td>{{ item.code }}</td><td>{{ item.name }}</td><td>{{ item.type }}</td><td>{{ item.location }}</td><td><span class="badge">{{ item.status }}</span></td><td>{{ item.lastSyncAt ? (item.lastSyncAt | date: 'short') : '-' }}</td><td><button type="button" class="small" (click)="openEditDevice(item)">Sửa</button></td></tr> }</tbody></table></div>
+          </section>
+        }
+
+        @if (activeTab() === 'audit') {
+          <section class="panel"><h2>Audit log</h2><div class="form-grid filter-grid"><label>Action <input [(ngModel)]="auditFilter.action" /></label><label>Entity <input [(ngModel)]="auditFilter.entity" /></label><label>Actor <input [(ngModel)]="auditFilter.actor" /></label><label class="full-width">Search <input [(ngModel)]="auditFilter.search" /></label></div><div class="actions"><button type="button" (click)="loadAuditLogs()">Lọc log</button></div><div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Action</th><th>Entity</th><th>Actor</th><th>Mô tả</th><th></th></tr></thead><tbody>@for (log of auditLogs(); track log.id) { <tr><td>{{ log.createdAt | date: 'short' }}</td><td>{{ log.action }}</td><td>{{ log.entity }}</td><td>{{ log.actor }} ({{ log.actorRole }})</td><td>{{ log.summary }}</td><td><button type="button" class="small ghost" (click)="openAuditDetail(log)">Metadata</button></td></tr> }</tbody></table></div></section>
+        }
+
+        @if (activeTab() === 'forgot-password') {
+          <section class="panel"><h2>Quên mật khẩu / gửi OTP qua email</h2><div class="two-col"><div class="panel nested"><h3>Bước 1 - Yêu cầu OTP</h3><label>Tài khoản hoặc email <input [(ngModel)]="forgotPasswordForm.identifier" /></label><button type="button" (click)="requestResetOtp()">Gửi OTP</button>@if (forgotPasswordState().delivery) { <p class="hint">OTP gửi tới: {{ forgotPasswordState().delivery }}</p> } @if (forgotPasswordState().mailEnabled) { <p class="hint">Hệ thống đang gửi OTP qua email thật. Kiểm tra inbox/spam và nhập mã thủ công ở bước 2.</p> } @if (!forgotPasswordState().mailEnabled && forgotPasswordState().mockOtp) { <p class="hint">SMTP chưa bật nên OTP hiển thị tạm tại đây: <strong>{{ forgotPasswordState().mockOtp }}</strong></p> }</div><div class="panel nested"><h3>Bước 2 - Xác thực OTP</h3><label>Session ID <input [(ngModel)]="otpForm.sessionId" type="number" /></label><label>OTP code <input [(ngModel)]="otpForm.otpCode" /></label><button type="button" (click)="verifyOtp()">Xác thực OTP</button></div></div><div class="panel nested top-gap"><h3>Bước 3 - Đặt mật khẩu mới</h3><div class="form-grid two-up filter-grid"><label>Reset token <input [(ngModel)]="otpForm.resetToken" /></label><label>Mật khẩu mới <input [(ngModel)]="otpForm.newPassword" type="password" /></label></div><button type="button" (click)="resetPassword()">Đổi mật khẩu</button></div></section>
+        }
+      </main>
+    </div>
+  }
+
+  @if (accountModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('account')"><section class="modal-dialog modal-lg" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Tài khoản</p><h3>{{ accountForm.id ? modalTitle('edit', 'tài khoản') : modalTitle('create', 'tài khoản') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('account')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Thông tin đăng nhập</h4><div class="form-grid"><label>Username <input [(ngModel)]="accountForm.username" /></label><label>Họ tên <input [(ngModel)]="accountForm.fullName" /></label><label>Mật khẩu <input [(ngModel)]="accountForm.password" type="password" /></label><label>Role <select [(ngModel)]="accountForm.role"><option value="ADMIN">ADMIN</option><option value="HR">HR</option><option value="MANAGER">MANAGER</option><option value="EMPLOYEE">EMPLOYEE</option></select></label><label>Trạng thái <select [(ngModel)]="accountForm.status"><option value="ACTIVE">ACTIVE</option><option value="INACTIVE">INACTIVE</option></select></label><label>Liên kết nhân viên <select [(ngModel)]="accountForm.employeeId"><option [ngValue]="null">Không liên kết</option>@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('account')">Hủy</button><button type="button" (click)="saveAccount()">{{ accountForm.id ? 'Cập nhật tài khoản' : 'Tạo tài khoản' }}</button></div></section></div>
+  }
+
+  @if (employeeModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('employee')"><section class="modal-dialog modal-xl" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Nhân viên</p><h3>{{ editingEmployeeId() ? modalTitle('edit', 'nhân viên') : modalTitle('create', 'nhân viên') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('employee')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Thông tin hồ sơ</h4><div class="form-grid"><label>Mã nhân viên <input [(ngModel)]="employeeForm.code" /></label><label>Họ tên <input [(ngModel)]="employeeForm.fullName" /></label><label>Email <input [(ngModel)]="employeeForm.email" /></label><label>Số điện thoại <input [(ngModel)]="employeeForm.phone" /></label><label>Chức vụ <input [(ngModel)]="employeeForm.position" /></label><label>Phòng ban <select [(ngModel)]="employeeForm.departmentId">@for (department of activeDepartments(); track department.id) { <option [ngValue]="department.id">{{ departmentPath(department) }}</option> }</select></label><label>Manager <select [(ngModel)]="employeeForm.managerId"><option [ngValue]="null">Không có</option>@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Trạng thái <select [(ngModel)]="employeeForm.status"><option value="ACTIVE">ACTIVE</option><option value="INACTIVE">INACTIVE</option></select></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('employee')">Hủy</button><button type="button" (click)="saveEmployee()">{{ editingEmployeeId() ? 'Cập nhật nhân viên' : 'Thêm nhân viên' }}</button></div></section></div>
+  }
+
+  @if (departmentModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('department')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Phòng ban</p><h3>{{ editingDepartmentId() ? modalTitle('edit', 'phòng ban') : modalTitle('create', 'phòng ban') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('department')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Cấu trúc tổ chức</h4><div class="form-grid two-up"><label>Mã phòng ban <input [(ngModel)]="departmentForm.code" /></label><label>Tên phòng ban <input [(ngModel)]="departmentForm.name" /></label><label class="full-width">Phòng ban cha <select [(ngModel)]="departmentForm.parentDepartmentId"><option [ngValue]="null">Root</option>@for (department of departments(); track department.id) { @if (canEditDepartmentParent(department)) { <option [ngValue]="department.id">{{ departmentPath(department) }}</option> } }</select></label><label class="full-width">Trạng thái <input [value]="editingDepartmentId() ? departmentStatusLabel(departmentForm.status) : 'Đang hoạt động mặc định khi tạo mới'" readonly /></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('department')">Hủy</button><button type="button" (click)="saveDepartment()">{{ editingDepartmentId() ? 'Cập nhật phòng ban' : 'Thêm phòng ban' }}</button></div></section></div>
+  }
+
+  @if (shiftModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('shift')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Ca làm việc</p><h3>{{ editingShiftId() ? modalTitle('edit', 'ca làm việc') : modalTitle('create', 'ca làm việc') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('shift')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Thông số ca</h4><div class="form-grid two-up"><label>Mã ca <input [(ngModel)]="shiftForm.code" /></label><label>Tên ca <input [(ngModel)]="shiftForm.name" /></label><label>Giờ bắt đầu <input [(ngModel)]="shiftForm.startTime" type="time" /></label><label>Giờ kết thúc <input [(ngModel)]="shiftForm.endTime" type="time" /></label><label class="full-width">Phút grace đi muộn <input [(ngModel)]="shiftForm.lateGraceMinutes" type="number" /></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('shift')">Hủy</button><button type="button" (click)="saveShift()">{{ editingShiftId() ? 'Cập nhật ca' : 'Thêm ca' }}</button></div></section></div>
+  }
+
+  @if (scheduleModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('schedule')"><section class="modal-dialog modal-lg" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Lịch làm việc</p><h3>{{ editingScheduleId() ? modalTitle('edit', 'lịch làm việc') : modalTitle('create', 'lịch làm việc') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('schedule')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Phân công ca</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="scheduleForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ca làm việc <select [(ngModel)]="scheduleForm.shiftId">@for (shift of shifts(); track shift.id) { <option [ngValue]="shift.id">{{ shift.name }}</option> }</select></label><label>Ngày làm việc <input [(ngModel)]="scheduleForm.workDate" type="date" /></label><label>Ghi chú <input [(ngModel)]="scheduleForm.note" /></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('schedule')">Hủy</button><button type="button" (click)="saveSchedule()">{{ editingScheduleId() ? 'Cập nhật lịch' : 'Gán lịch' }}</button></div></section></div>
+  }
+
+  @if (requestModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('request')"><section class="modal-dialog modal-xl" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Đơn từ</p><h3>{{ editingRequestId() ? modalTitle('edit', 'đơn từ') : modalTitle('create', 'đơn từ') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('request')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Nội dung đơn</h4><div class="form-grid"><label>Nhân viên <select [(ngModel)]="requestForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Loại đơn <select [(ngModel)]="requestForm.type"><option value="LEAVE">Nghỉ phép</option><option value="OT">Làm thêm giờ</option><option value="EXPLANATION">Giải trình công</option></select></label><label>Trạng thái lưu <select [(ngModel)]="requestForm.status"><option value="DRAFT">DRAFT</option><option value="SUBMITTED">SUBMITTED</option></select></label><label>Tiêu đề <input [(ngModel)]="requestForm.title" /></label><label>Từ ngày <input [(ngModel)]="requestForm.fromDate" type="date" /></label><label>Đến ngày <input [(ngModel)]="requestForm.toDate" type="date" /></label><label class="full-width">Lý do <textarea [(ngModel)]="requestForm.reason"></textarea></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="cancelRequestEdit()">Hủy</button><button type="button" (click)="createOrUpdateRequest()">{{ editingRequestId() ? 'Cập nhật đơn' : 'Lưu đơn' }}</button></div></section></div>
+  }
+
+  @if (notificationModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('notification')"><section class="modal-dialog modal-lg" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Thông báo</p><h3>Tạo thông báo nội bộ</h3></div><button type="button" class="ghost small" (click)="closeModal('notification')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Phạm vi gửi</h4><div class="form-grid two-up"><label>Tiêu đề <input [(ngModel)]="notificationForm.title" /></label><label>Phạm vi <select [(ngModel)]="notificationForm.scope">@for (option of notificationScopeOptions(); track option.value) { <option [value]="option.value">{{ option.label }}</option> }</select></label>@if (notificationForm.scope === 'DEPARTMENT') { <label class="full-width">Phòng ban <select [(ngModel)]="notificationForm.departmentId">@for (department of activeDepartments(); track department.id) { <option [ngValue]="department.id">{{ departmentPath(department) }}</option> }</select></label> } @if (notificationForm.scope === 'EMPLOYEE') { <label class="full-width">Nhân viên <select [(ngModel)]="notificationForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label> } <label class="full-width">Nội dung <textarea [(ngModel)]="notificationForm.message"></textarea></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('notification')">Hủy</button><button type="button" (click)="saveNotification()">Gửi thông báo</button></div></section></div>
+  }
+
+  @if (deviceModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('device')"><section class="modal-dialog modal-lg" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Thiết bị</p><h3>{{ editingDeviceId() ? modalTitle('edit', 'thiết bị') : modalTitle('create', 'thiết bị') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('device')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Thông tin thiết bị</h4><div class="form-grid two-up"><label>Mã thiết bị <input [(ngModel)]="deviceForm.code" /></label><label>Tên thiết bị <input [(ngModel)]="deviceForm.name" /></label><label>Vị trí <input [(ngModel)]="deviceForm.location" /></label><label>Loại <select [(ngModel)]="deviceForm.type"><option value="CAMERA">CAMERA</option><option value="KIOSK">KIOSK</option></select></label><label>Trạng thái <select [(ngModel)]="deviceForm.status"><option value="ACTIVE">ACTIVE</option><option value="INACTIVE">INACTIVE</option></select></label><label>Last sync <input [(ngModel)]="deviceForm.lastSyncAt" type="datetime-local" /></label><label class="full-width">Ghi chú <textarea [(ngModel)]="deviceForm.note"></textarea></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('device')">Hủy</button><button type="button" (click)="saveDevice()">{{ editingDeviceId() ? 'Cập nhật thiết bị' : 'Thêm thiết bị' }}</button></div></section></div>
+  }
+
+  @if (cameraModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('camera')"><section class="modal-dialog modal-xl" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Camera / AI</p><h3>Tạo mock event chấm công</h3></div><button type="button" class="ghost small" (click)="closeModal('camera')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Thông số capture</h4><div class="form-grid"><label>Nhân viên <select [(ngModel)]="cameraForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Camera code <input [(ngModel)]="cameraForm.deviceCode" /></label><label>Vị trí camera <input [(ngModel)]="cameraForm.deviceLocation" /></label><label>Thời điểm capture <input [(ngModel)]="cameraForm.timestamp" type="datetime-local" /></label><label>Trạng thái nhận diện <select [(ngModel)]="cameraForm.recognitionStatus"><option value="MATCHED">MATCHED</option><option value="LOW_CONFIDENCE">LOW_CONFIDENCE</option><option value="NO_MATCH">NO_MATCH</option><option value="DUPLICATE_SCAN">DUPLICATE_SCAN</option></select></label><label>Hành động mong muốn <select [(ngModel)]="cameraForm.preferredAction"><option value="AUTO">AUTO</option><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></label><label>Confidence <input [(ngModel)]="cameraForm.confidence" type="number" min="0" max="1" step="0.01" /></label><label>Matched label <input [(ngModel)]="cameraForm.matchedLabel" /></label><label class="full-width">Ghi chú <textarea [(ngModel)]="cameraForm.note"></textarea></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('camera')">Hủy</button><button type="button" (click)="runMockCamera()">Tạo mock event</button></div></section></div>
+  }
+
+  @if (attendanceModalOpen()) {
+    <div class="modal-backdrop" (click)="closeModal('attendance')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Chấm công</p><h3>{{ editingAttendanceId() ? 'Điều chỉnh bản ghi chấm công' : (attendanceAction() === 'CHECK_IN' ? 'Check-in nhân viên' : 'Check-out nhân viên') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('attendance')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>{{ editingAttendanceId() ? 'Cập nhật dữ liệu công' : (attendanceAction() === 'CHECK_IN' ? 'Thông tin check-in' : 'Thông tin check-out') }}</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="attendanceForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ngày <input [(ngModel)]="attendanceForm.workDate" type="date" /></label><label>Giờ vào <input [(ngModel)]="attendanceForm.checkIn" type="time" /></label><label>Giờ ra <input [(ngModel)]="attendanceForm.checkOut" type="time" /></label>@if (canManageAttendance()) { <label class="full-width">Nguồn dữ liệu <select [(ngModel)]="attendanceForm.source"><option value="SELF_SERVICE">Tự chấm công</option><option value="CAMERA_AI">Camera AI</option><option value="MANUAL">Điều chỉnh tay</option></select></label> }</div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('attendance')">Hủy</button><button type="button" (click)="runAttendanceAction()">{{ editingAttendanceId() ? 'Lưu điều chỉnh' : (attendanceAction() === 'CHECK_IN' ? 'Xác nhận check-in' : 'Xác nhận check-out') }}</button></div></section></div>
+  }
+
+  @if (selectedAuditLog()) {
+    <div class="modal-backdrop" (click)="closeAuditDetail()"><section class="modal-dialog modal-lg" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Audit log</p><h3>Chi tiết log #{{ selectedAuditLog()?.id }}</h3></div><button type="button" class="ghost small" (click)="closeAuditDetail()">Đóng</button></div><div class="modal-body"><pre class="json-box">{{ json(selectedAuditLog()?.metadata) }}</pre></div></section></div>
+  }
+</div>

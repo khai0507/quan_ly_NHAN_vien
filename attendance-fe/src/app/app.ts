@@ -1,0 +1,634 @@
+import { CommonModule } from '@angular/common';
+import { HttpClient, HttpHeaders } from '@angular/common/http';
+import { Component, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+
+import {
+  Attendance,
+  AttendanceDevice,
+  AuditLog,
+  CurrentUser,
+  DashboardResponse,
+  DemoAccount,
+  Department,
+  Employee,
+  FaceEvent,
+  LeaveRequest,
+  LoginResponse,
+  MonthlyAttendanceResponse,
+  Notification,
+  ProfileResponse,
+  Schedule,
+  Shift,
+  UserAccount
+} from './models';
+
+type TabKey = 'dashboard' | 'profile' | 'accounts' | 'employees' | 'departments' | 'shifts' | 'schedules' | 'attendance' | 'requests' | 'notifications' | 'reports' | 'camera' | 'devices' | 'audit' | 'forgot-password';
+type ModalKey = 'account' | 'employee' | 'department' | 'shift' | 'schedule' | 'request' | 'notification' | 'device' | 'camera' | 'attendance';
+type AttendanceAction = 'CHECK_IN' | 'CHECK_OUT';
+
+type VisibleTab = { key: TabKey; label: string };
+
+@Component({
+  selector: 'app-root',
+  imports: [CommonModule, FormsModule],
+  templateUrl: './app.html',
+  styleUrl: './app.scss'
+})
+export class App {
+  private readonly http = inject(HttpClient);
+  private readonly apiBase = 'http://localhost:3000/api';
+
+  protected readonly token = signal(localStorage.getItem('attendance_token') ?? '');
+  protected readonly currentUser = signal<CurrentUser | null>(this.readJson('attendance_user'));
+  protected readonly activeTab = signal<TabKey>('dashboard');
+  protected readonly errorMessage = signal('');
+  protected readonly successMessage = signal('');
+  protected readonly loading = signal(false);
+  protected readonly dashboard = signal<DashboardResponse | null>(null);
+  protected readonly profile = signal<ProfileResponse | null>(null);
+  protected readonly departments = signal<Department[]>([]);
+  protected readonly employees = signal<Employee[]>([]);
+  protected readonly accounts = signal<UserAccount[]>([]);
+  protected readonly shifts = signal<Shift[]>([]);
+  protected readonly schedules = signal<Schedule[]>([]);
+  protected readonly attendances = signal<Attendance[]>([]);
+  protected readonly requests = signal<LeaveRequest[]>([]);
+  protected readonly notifications = signal<Notification[]>([]);
+  protected readonly auditLogs = signal<AuditLog[]>([]);
+  protected readonly faceEvents = signal<FaceEvent[]>([]);
+  protected readonly attendanceDevices = signal<AttendanceDevice[]>([]);
+  protected readonly monthlySummary = signal<MonthlyAttendanceResponse | null>(null);
+  protected readonly demoAccounts = signal<DemoAccount[]>(this.readJson('attendance_demo_accounts') ?? []);
+  protected readonly selectedAuditLog = signal<AuditLog | null>(null);
+  protected readonly selectedCameraEmployeeId = signal<number | null>(null);
+  protected readonly editingRequestId = signal<number | null>(null);
+  protected readonly editingDepartmentId = signal<number | null>(null);
+  protected readonly editingEmployeeId = signal<number | null>(null);
+  protected readonly editingShiftId = signal<number | null>(null);
+  protected readonly editingScheduleId = signal<number | null>(null);
+  protected readonly editingDeviceId = signal<number | null>(null);
+  protected readonly editingAttendanceId = signal<number | null>(null);
+
+  protected readonly accountModalOpen = signal(false);
+  protected readonly employeeModalOpen = signal(false);
+  protected readonly departmentModalOpen = signal(false);
+  protected readonly shiftModalOpen = signal(false);
+  protected readonly scheduleModalOpen = signal(false);
+  protected readonly requestModalOpen = signal(false);
+  protected readonly notificationModalOpen = signal(false);
+  protected readonly deviceModalOpen = signal(false);
+  protected readonly cameraModalOpen = signal(false);
+  protected readonly attendanceModalOpen = signal(false);
+  protected readonly attendanceAction = signal<AttendanceAction>('CHECK_IN');
+
+  protected readonly loginForm = { username: 'admin', password: '123456' };
+  protected readonly forgotPasswordForm = { identifier: 'employee' };
+  protected readonly otpForm = { sessionId: 0, otpCode: '', resetToken: '', newPassword: '123456' };
+  protected readonly forgotPasswordState = signal<{ step: 'request' | 'verify' | 'reset' | 'done'; delivery: string; mockOtp: string; expiresAt: string; deliveryMode: 'smtp' | 'disabled'; mailEnabled: boolean }>({ step: 'request', delivery: '', mockOtp: '', expiresAt: '', deliveryMode: 'disabled', mailEnabled: false });
+
+  protected readonly departmentForm: Omit<Department, 'id'> = { code: '', name: '', parentDepartmentId: null, status: 'ACTIVE' };
+  protected readonly employeeForm: Omit<Employee, 'id'> = { code: '', fullName: '', email: '', phone: '', departmentId: 1, position: '', managerId: null, status: 'ACTIVE' };
+  protected readonly accountForm = { username: '', password: '123456', fullName: '', role: 'EMPLOYEE', status: 'ACTIVE', employeeId: null as number | null, id: null as number | null };
+  protected readonly shiftForm: Omit<Shift, 'id'> = { code: '', name: '', startTime: '08:00', endTime: '17:00', lateGraceMinutes: 5 };
+  protected readonly scheduleForm: Omit<Schedule, 'id'> = { employeeId: 1, shiftId: 1, workDate: this.currentDate(), note: '' };
+  protected readonly requestForm = { employeeId: 1, type: 'LEAVE', title: '', reason: '', fromDate: this.currentDate(), toDate: this.currentDate(), status: 'DRAFT' };
+  protected readonly attendanceForm = { employeeId: 1, workDate: this.currentDate(), checkIn: '08:00', checkOut: '17:00', source: 'SELF_SERVICE' as Attendance['source'] };
+  protected readonly attendanceFilter = { employeeId: '', status: '', keyword: '' };
+  protected readonly reportFilter = { month: this.currentMonth(), employeeId: '' };
+  protected readonly auditFilter = { action: '', entity: '', actor: '', search: '' };
+  protected readonly cameraForm = { employeeId: 1, deviceCode: 'CAM-IT-01', deviceLocation: 'Main Entrance', timestamp: this.currentLocalDateTime(), recognitionStatus: 'MATCHED', confidence: 0.96, matchedLabel: '', note: '', preferredAction: 'AUTO' };
+  protected readonly notificationForm = { title: '', message: '', scope: 'GLOBAL', departmentId: null as number | null, employeeId: null as number | null };
+  protected readonly deviceForm = { code: '', name: '', location: '', type: 'CAMERA', status: 'ACTIVE', lastSyncAt: '', note: '' };
+
+  protected readonly visibleTabs = computed(() => this.tabsForRole(this.currentUser()?.role));
+  protected readonly selectedCameraEmployee = computed(() => this.employeeById(this.selectedCameraEmployeeId()));
+  protected readonly mySchedules = computed(() => {
+    const employeeId = this.currentUser()?.employeeId;
+    return this.schedules().filter((item) => !employeeId || item.employeeId === employeeId).sort((a, b) => a.workDate.localeCompare(b.workDate));
+  });
+  protected readonly filteredAttendances = computed(() => {
+    const employeeIdFilter = this.attendanceFilter.employeeId ? Number(this.attendanceFilter.employeeId) : null;
+    const keyword = this.attendanceFilter.keyword.trim().toLowerCase();
+    return this.attendances().filter((attendance) => {
+      if (employeeIdFilter && attendance.employeeId !== employeeIdFilter) return false;
+      if (this.attendanceFilter.status && attendance.status !== this.attendanceFilter.status) return false;
+      if (!keyword) return true;
+      const employee = this.employeeById(attendance.employeeId);
+      const haystack = [employee?.fullName, employee?.code, attendance.workDate, attendance.checkIn, attendance.checkOut, attendance.source, attendance.status].filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(keyword);
+    });
+  });
+  protected readonly attendanceSummary = computed(() => {
+    const list = this.filteredAttendances();
+    return {
+      total: list.length,
+      onTime: list.filter((item) => item.status === 'ON_TIME').length,
+      late: list.filter((item) => item.status === 'LATE').length,
+      incomplete: list.filter((item) => item.status === 'INCOMPLETE').length
+    };
+  });
+  protected readonly isAnyModalOpen = computed(() => [
+    this.accountModalOpen(),
+    this.employeeModalOpen(),
+    this.departmentModalOpen(),
+    this.shiftModalOpen(),
+    this.scheduleModalOpen(),
+    this.requestModalOpen(),
+    this.notificationModalOpen(),
+    this.deviceModalOpen(),
+    this.cameraModalOpen(),
+    this.attendanceModalOpen(),
+    !!this.selectedAuditLog()
+  ].some(Boolean));
+
+  constructor() {
+    this.ensureActiveTabAllowed();
+    if (this.token()) this.loadAll();
+  }
+
+  protected login() {
+    this.clearMessages();
+    this.loading.set(true);
+    this.http.post<LoginResponse>(`${this.apiBase}/auth/login`, this.loginForm).subscribe({
+      next: (response) => {
+        this.token.set(response.token);
+        this.currentUser.set(response.user);
+        this.demoAccounts.set(response.demoAccounts ?? []);
+        localStorage.setItem('attendance_token', response.token);
+        localStorage.setItem('attendance_user', JSON.stringify(response.user));
+        localStorage.setItem('attendance_demo_accounts', JSON.stringify(response.demoAccounts ?? []));
+        this.successMessage.set('Đăng nhập thành công.');
+        this.loading.set(false);
+        this.ensureActiveTabAllowed();
+        this.loadAll();
+      },
+      error: (error) => {
+        this.errorMessage.set(error.error?.message || 'Đăng nhập thất bại.');
+        this.loading.set(false);
+      }
+    });
+  }
+
+  protected logout() {
+    this.token.set('');
+    this.currentUser.set(null);
+    this.activeTab.set('dashboard');
+    this.closeAllModals();
+    localStorage.removeItem('attendance_token');
+    localStorage.removeItem('attendance_user');
+    this.resetCollections();
+    this.clearMessages();
+  }
+
+  protected selectTab(tab: TabKey) {
+    const allowedTabs = this.tabsForRole(this.currentUser()?.role).map((item) => item.key);
+    if (!allowedTabs.includes(tab)) return;
+    this.activeTab.set(tab);
+    this.closeAllModals();
+    if (tab === 'reports') this.loadMonthlyReport();
+    if (tab === 'camera') this.loadFaceEvents();
+    if (tab === 'audit') this.loadAuditLogs();
+    if (tab === 'profile') this.loadProfile();
+    if (tab === 'accounts') this.loadAccounts();
+    if (tab === 'notifications') this.loadNotifications();
+    if (tab === 'devices') this.loadDevices();
+  }
+
+  protected openCreateModal(modal: ModalKey) {
+    if (modal === 'account') this.clearAccountForm();
+    if (modal === 'employee') this.clearEmployeeForm();
+    if (modal === 'department') this.clearDepartmentForm();
+    if (modal === 'shift') this.clearShiftForm();
+    if (modal === 'schedule') this.clearScheduleForm();
+    if (modal === 'request') this.clearRequestForm();
+    if (modal === 'notification') this.clearNotificationForm();
+    if (modal === 'device') this.clearDeviceForm();
+    if (modal === 'camera') this.resetCameraForm();
+    if (modal === 'attendance') this.prepareAttendanceModal('CHECK_IN');
+    this.openModal(modal);
+  }
+
+  protected openEditAccount(account: UserAccount) { this.editAccount(account); this.openModal('account'); }
+  protected openEditEmployee(employee: Employee) { this.editEmployee(employee); this.openModal('employee'); }
+  protected openEditDepartment(department: Department) { this.editDepartment(department); this.openModal('department'); }
+  protected openEditShift(shift: Shift) { this.editShift(shift); this.openModal('shift'); }
+  protected openEditSchedule(schedule: Schedule) { this.editSchedule(schedule); this.openModal('schedule'); }
+  protected openEditRequest(request: LeaveRequest) { this.startEditRequest(request); this.openModal('request'); }
+  protected openEditDevice(device: AttendanceDevice) { this.editDevice(device); this.openModal('device'); }
+  protected openAttendanceModal(action: AttendanceAction) { this.prepareAttendanceModal(action); this.openModal('attendance'); }
+  protected openEditAttendance(attendance: Attendance) { this.editAttendance(attendance); this.openModal('attendance'); }
+
+  protected closeModal(modal: ModalKey) {
+    if (modal === 'account') { this.accountModalOpen.set(false); this.clearAccountForm(); }
+    if (modal === 'employee') { this.employeeModalOpen.set(false); this.clearEmployeeForm(); }
+    if (modal === 'department') { this.departmentModalOpen.set(false); this.clearDepartmentForm(); }
+    if (modal === 'shift') { this.shiftModalOpen.set(false); this.clearShiftForm(); }
+    if (modal === 'schedule') { this.scheduleModalOpen.set(false); this.clearScheduleForm(); }
+    if (modal === 'request') { this.requestModalOpen.set(false); this.clearRequestForm(); }
+    if (modal === 'notification') { this.notificationModalOpen.set(false); this.clearNotificationForm(); }
+    if (modal === 'device') { this.deviceModalOpen.set(false); this.clearDeviceForm(); }
+    if (modal === 'camera') { this.cameraModalOpen.set(false); this.resetCameraForm(); }
+    if (modal === 'attendance') { this.attendanceModalOpen.set(false); this.clearAttendanceForm(); }
+  }
+
+  protected closeAllModals() {
+    this.accountModalOpen.set(false);
+    this.employeeModalOpen.set(false);
+    this.departmentModalOpen.set(false);
+    this.shiftModalOpen.set(false);
+    this.scheduleModalOpen.set(false);
+    this.requestModalOpen.set(false);
+    this.notificationModalOpen.set(false);
+    this.deviceModalOpen.set(false);
+    this.cameraModalOpen.set(false);
+    this.attendanceModalOpen.set(false);
+    this.selectedAuditLog.set(null);
+  }
+
+  protected readonly activeDepartments = computed(() => this.departments().filter((department) => department.status === 'ACTIVE'));
+
+  protected saveDepartment() {
+    const done = () => {
+      this.successMessage.set(this.editingDepartmentId() ? 'Đã cập nhật phòng ban.' : 'Đã thêm phòng ban.');
+      this.closeModal('department');
+      this.loadDepartments();
+      this.loadDashboard();
+    };
+    if (this.editingDepartmentId()) this.put(`/departments/${this.editingDepartmentId()}`, this.departmentForm, done); else this.post('/departments', this.departmentForm, done);
+  }
+  protected editDepartment(department: Department) { this.editingDepartmentId.set(department.id); this.departmentForm.code = department.code; this.departmentForm.name = department.name; this.departmentForm.parentDepartmentId = department.parentDepartmentId; this.departmentForm.status = department.status; }
+  protected toggleDepartmentStatus(department: Department) { const nextStatus = department.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; this.patch(`/departments/${department.id}/status`, { status: nextStatus }, () => { this.successMessage.set(nextStatus === 'ACTIVE' ? 'Đã kích hoạt lại phòng ban.' : 'Đã vô hiệu hóa phòng ban.'); this.loadDepartments(); this.loadDashboard(); this.loadAuditLogs(); }); }
+  protected clearDepartmentForm() { this.editingDepartmentId.set(null); this.departmentForm.code = ''; this.departmentForm.name = ''; this.departmentForm.parentDepartmentId = null; this.departmentForm.status = 'ACTIVE'; }
+
+  protected saveEmployee() {
+    const done = () => {
+      this.successMessage.set(this.editingEmployeeId() ? 'Đã cập nhật nhân viên.' : 'Đã thêm nhân viên.');
+      this.closeModal('employee');
+      this.loadEmployees();
+      this.loadDashboard();
+      this.loadProfile();
+    };
+    if (this.editingEmployeeId()) this.put(`/employees/${this.editingEmployeeId()}`, this.employeeForm, done); else this.post('/employees', this.employeeForm, done);
+  }
+  protected editEmployee(employee: Employee) { this.editingEmployeeId.set(employee.id); this.employeeForm.code = employee.code; this.employeeForm.fullName = employee.fullName; this.employeeForm.email = employee.email; this.employeeForm.phone = employee.phone; this.employeeForm.departmentId = employee.departmentId; this.employeeForm.position = employee.position; this.employeeForm.managerId = employee.managerId; this.employeeForm.status = employee.status; }
+  protected deleteEmployee(id: number) { this.delete(`/employees/${id}`, () => { this.successMessage.set('Đã xóa nhân viên.'); this.loadEmployees(); this.loadDashboard(); }); }
+  protected clearEmployeeForm() { this.editingEmployeeId.set(null); this.employeeForm.code = ''; this.employeeForm.fullName = ''; this.employeeForm.email = ''; this.employeeForm.phone = ''; this.employeeForm.position = ''; this.employeeForm.managerId = null; this.employeeForm.status = 'ACTIVE'; this.employeeForm.departmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; }
+
+  protected saveShift() {
+    const done = () => {
+      this.successMessage.set(this.editingShiftId() ? 'Đã cập nhật ca làm việc.' : 'Đã thêm ca làm việc.');
+      this.closeModal('shift');
+      this.loadShifts();
+      this.loadDashboard();
+    };
+    if (this.editingShiftId()) this.put(`/shifts/${this.editingShiftId()}`, this.shiftForm, done); else this.post('/shifts', this.shiftForm, done);
+  }
+  protected editShift(shift: Shift) { this.editingShiftId.set(shift.id); this.shiftForm.code = shift.code; this.shiftForm.name = shift.name; this.shiftForm.startTime = shift.startTime; this.shiftForm.endTime = shift.endTime; this.shiftForm.lateGraceMinutes = shift.lateGraceMinutes; }
+  protected deleteShift(id: number) { this.delete(`/shifts/${id}`, () => { this.successMessage.set('Đã xóa ca làm việc.'); this.loadShifts(); this.loadDashboard(); }); }
+  protected clearShiftForm() { this.editingShiftId.set(null); this.shiftForm.code = ''; this.shiftForm.name = ''; this.shiftForm.startTime = '08:00'; this.shiftForm.endTime = '17:00'; this.shiftForm.lateGraceMinutes = 5; }
+
+  protected saveSchedule() {
+    const done = () => {
+      this.successMessage.set(this.editingScheduleId() ? 'Đã cập nhật lịch làm việc.' : 'Đã gán lịch làm việc.');
+      this.closeModal('schedule');
+      this.loadSchedules();
+      this.loadDashboard();
+      this.loadProfile();
+    };
+    if (this.editingScheduleId()) this.put(`/schedules/${this.editingScheduleId()}`, this.scheduleForm, done); else this.post('/schedules', this.scheduleForm, done);
+  }
+  protected editSchedule(schedule: Schedule) { this.editingScheduleId.set(schedule.id); this.scheduleForm.employeeId = schedule.employeeId; this.scheduleForm.shiftId = schedule.shiftId; this.scheduleForm.workDate = schedule.workDate; this.scheduleForm.note = schedule.note; }
+  protected deleteSchedule(id: number) { this.delete(`/schedules/${id}`, () => { this.successMessage.set('Đã xóa lịch làm việc.'); this.loadSchedules(); this.loadDashboard(); this.loadProfile(); }); }
+  protected clearScheduleForm() { this.editingScheduleId.set(null); this.scheduleForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; this.scheduleForm.shiftId = this.shifts()[0]?.id ?? 1; this.scheduleForm.workDate = this.currentDate(); this.scheduleForm.note = ''; }
+
+  protected createOrUpdateRequest() {
+    const onDone = () => {
+      this.successMessage.set(this.editingRequestId() ? 'Đã cập nhật đơn từ.' : 'Đã lưu đơn từ.');
+      this.closeModal('request');
+      this.loadRequests();
+      this.loadDashboard();
+      this.loadProfile();
+    };
+    if (this.editingRequestId()) this.put(`/requests/${this.editingRequestId()}`, this.requestForm, onDone); else this.post('/requests', this.requestForm, onDone);
+  }
+  protected submitRequest(id: number) { this.post(`/requests/${id}/submit`, {}, () => { this.successMessage.set('Đã gửi đơn.'); this.loadRequests(); this.loadDashboard(); this.loadProfile(); }); }
+  protected startEditRequest(request: LeaveRequest) { this.editingRequestId.set(request.id); this.requestForm.employeeId = request.employeeId; this.requestForm.type = request.type; this.requestForm.title = request.title; this.requestForm.reason = request.reason; this.requestForm.fromDate = request.fromDate; this.requestForm.toDate = request.toDate; this.requestForm.status = request.status; }
+  protected deleteRequest(id: number) { this.delete(`/requests/${id}`, () => { this.successMessage.set('Đã xóa đơn.'); this.loadRequests(); this.loadDashboard(); this.loadProfile(); }); }
+  protected cancelRequestEdit() { this.closeModal('request'); }
+
+  protected runAttendanceAction() {
+    if (this.editingAttendanceId()) {
+      this.put(`/attendances/${this.editingAttendanceId()}`, this.attendanceForm, () => {
+        this.successMessage.set('Đã cập nhật bản ghi chấm công.');
+        this.closeModal('attendance');
+        this.refreshAttendanceViews();
+      });
+      return;
+    }
+
+    if (this.attendanceAction() === 'CHECK_IN') {
+      this.post('/attendances/check-in', this.attendanceForm, () => {
+        this.successMessage.set('Check-in thành công.');
+        this.closeModal('attendance');
+        this.refreshAttendanceViews();
+      });
+      return;
+    }
+
+    this.post('/attendances/check-out', this.attendanceForm, () => {
+      this.successMessage.set('Check-out thành công.');
+      this.closeModal('attendance');
+      this.refreshAttendanceViews();
+    });
+  }
+
+  protected updateRequestStatus(id: number, status: string) { this.patch(`/requests/${id}/status`, { status }, () => { this.successMessage.set(`Đã cập nhật trạng thái đơn thành ${status}.`); this.loadRequests(); this.loadDashboard(); this.loadAuditLogs(); }); }
+
+  protected saveNotification() {
+    this.post('/notifications', this.notificationForm, () => {
+      this.successMessage.set('Đã gửi thông báo mock.');
+      this.closeModal('notification');
+      this.loadNotifications();
+      this.loadDashboard();
+    });
+  }
+  protected markNotificationRead(id: number) { this.patch(`/notifications/${id}/read`, {}, () => { this.loadNotifications(); }); }
+
+  protected saveDevice() {
+    const done = () => {
+      this.successMessage.set(this.editingDeviceId() ? 'Đã cập nhật thiết bị.' : 'Đã thêm thiết bị.');
+      this.closeModal('device');
+      this.loadDevices();
+      this.loadDashboard();
+    };
+    if (this.editingDeviceId()) this.put(`/attendance-devices/${this.editingDeviceId()}`, this.deviceForm, done); else this.post('/attendance-devices', this.deviceForm, done);
+  }
+  protected editDevice(device: AttendanceDevice) { this.editingDeviceId.set(device.id); this.deviceForm.code = device.code; this.deviceForm.name = device.name; this.deviceForm.location = device.location; this.deviceForm.type = device.type; this.deviceForm.status = device.status; this.deviceForm.lastSyncAt = this.toDateTimeLocal(device.lastSyncAt); this.deviceForm.note = device.note; }
+  protected clearDeviceForm() { this.editingDeviceId.set(null); this.deviceForm.code = ''; this.deviceForm.name = ''; this.deviceForm.location = ''; this.deviceForm.type = 'CAMERA'; this.deviceForm.status = 'ACTIVE'; this.deviceForm.lastSyncAt = ''; this.deviceForm.note = ''; }
+
+  protected saveAccount() {
+    const done = () => {
+      this.successMessage.set(this.accountForm.id ? 'Đã cập nhật tài khoản.' : 'Đã tạo tài khoản.');
+      this.closeModal('account');
+      this.loadAccounts();
+      this.loadDashboard();
+    };
+    if (this.accountForm.id) this.put(`/accounts/${this.accountForm.id}`, this.accountForm, done); else this.post('/accounts', this.accountForm, done);
+  }
+  protected editAccount(account: UserAccount) { this.accountForm.id = account.id; this.accountForm.username = account.username; this.accountForm.fullName = account.fullName; this.accountForm.role = account.role; this.accountForm.status = account.status; this.accountForm.employeeId = account.employeeId ?? null; this.accountForm.password = '123456'; }
+  protected clearAccountForm() { this.accountForm.id = null; this.accountForm.username = ''; this.accountForm.fullName = ''; this.accountForm.role = 'EMPLOYEE'; this.accountForm.status = 'ACTIVE'; this.accountForm.employeeId = null; this.accountForm.password = '123456'; }
+  protected toggleAccountStatus(account: UserAccount) { const nextStatus = account.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; this.patch(`/accounts/${account.id}/status`, { status: nextStatus }, () => { this.successMessage.set(`Đã chuyển trạng thái tài khoản sang ${nextStatus}.`); this.loadAccounts(); }); }
+
+  protected requestResetOtp() { this.clearMessages(); this.http.post<{ sessionId: number; deliveryTargetMasked: string; expiresAt: string; mockOtp?: string; deliveryMode?: 'smtp' | 'disabled'; mailEnabled?: boolean }>(`${this.apiBase}/auth/forgot-password`, this.forgotPasswordForm).subscribe({ next: (response) => { const mailEnabled = response.mailEnabled ?? response.deliveryMode === 'smtp'; this.otpForm.sessionId = response.sessionId; this.otpForm.otpCode = mailEnabled ? '' : (response.mockOtp ?? ''); this.forgotPasswordState.set({ step: 'verify', delivery: response.deliveryTargetMasked, mockOtp: mailEnabled ? '' : (response.mockOtp ?? ''), expiresAt: response.expiresAt, deliveryMode: response.deliveryMode ?? 'disabled', mailEnabled }); this.successMessage.set(mailEnabled ? 'Đã gửi OTP về email.' : 'Mail chưa bật, đang dùng OTP hiển thị tại màn hình.'); }, error: (error) => this.errorMessage.set(error.error?.message || 'Không tạo được OTP reset.') }); }
+  protected verifyOtp() { this.clearMessages(); this.http.post<{ resetToken: string }>(`${this.apiBase}/auth/verify-reset-otp`, { sessionId: this.otpForm.sessionId, otpCode: this.otpForm.otpCode }).subscribe({ next: (response) => { this.otpForm.resetToken = response.resetToken; this.forgotPasswordState.update((state) => ({ ...state, step: 'reset' })); this.successMessage.set('OTP hợp lệ.'); }, error: (error) => this.errorMessage.set(error.error?.message || 'OTP không hợp lệ.') }); }
+  protected resetPassword() { this.clearMessages(); this.http.post(`${this.apiBase}/auth/reset-password`, { resetToken: this.otpForm.resetToken, newPassword: this.otpForm.newPassword }).subscribe({ next: () => { this.forgotPasswordState.update((state) => ({ ...state, step: 'done' })); this.successMessage.set('Đổi mật khẩu thành công.'); }, error: (error) => this.errorMessage.set(error.error?.message || 'Đổi mật khẩu thất bại.') }); }
+
+  protected loadMonthlyReport() { const employeeIdQuery = this.reportFilter.employeeId ? `&employeeId=${this.reportFilter.employeeId}` : ''; this.get<MonthlyAttendanceResponse>(`/reports/monthly-attendance?month=${this.reportFilter.month}${employeeIdQuery}`, (data) => this.monthlySummary.set(data)); }
+  protected exportMonthlyCsv() { const employeeIdQuery = this.reportFilter.employeeId ? `&employeeId=${this.reportFilter.employeeId}` : ''; this.http.get(`${this.apiBase}/reports/monthly-attendance?month=${this.reportFilter.month}${employeeIdQuery}&format=csv`, { headers: this.authHeaders(), responseType: 'blob' }).subscribe({ next: (blob) => { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `monthly-attendance-${this.reportFilter.month}.csv`; link.click(); URL.revokeObjectURL(url); }, error: (error) => this.errorMessage.set(error.error?.message || 'Export CSV thất bại.') }); }
+  protected loadAuditLogs() { const params = new URLSearchParams(); if (this.auditFilter.action) params.set('action', this.auditFilter.action); if (this.auditFilter.entity) params.set('entity', this.auditFilter.entity); if (this.auditFilter.actor) params.set('actor', this.auditFilter.actor); if (this.auditFilter.search) params.set('search', this.auditFilter.search); this.get<AuditLog[]>(`/audit-logs?${params.toString()}`, (data) => this.auditLogs.set(data), false); }
+  protected openAuditDetail(log: AuditLog) { this.selectedAuditLog.set(log); }
+  protected closeAuditDetail() { this.selectedAuditLog.set(null); }
+
+  protected runMockCamera() {
+    this.clearMessages();
+    this.http.post<{ attendance: Attendance | null; faceEvent: FaceEvent; attendanceUpdated: boolean }>(`${this.apiBase}/attendance-events/mock-camera`, this.cameraForm, { headers: this.authHeaders() }).subscribe({
+      next: (response) => {
+        this.successMessage.set(`Đã tạo camera event ${response.faceEvent.eventType} (${response.faceEvent.recognitionStatus}).`);
+        this.selectedCameraEmployeeId.set(response.faceEvent.employeeId);
+        this.closeModal('camera');
+        this.loadAttendances();
+        this.loadFaceEvents();
+        this.loadDashboard();
+        this.loadMonthlyReport();
+        this.loadAuditLogs();
+        this.loadDevices();
+      },
+      error: (error) => this.errorMessage.set(error.error?.message || 'Không tạo được mock camera event.')
+    });
+  }
+
+  protected resetSeed() { this.http.post<{ message: string }>(`${this.apiBase}/reset-seed`, {}, { headers: this.authHeaders() }).subscribe({ next: () => { this.successMessage.set('Đã reset dữ liệu mẫu.'); this.loadAll(); }, error: (error) => { this.errorMessage.set(error.error?.message || 'Reset dữ liệu thất bại.'); } }); }
+
+  protected attendanceStatusLabel(status: Attendance['status']) {
+    return status === 'ON_TIME' ? 'Đúng giờ' : status === 'LATE' ? 'Đi muộn' : 'Thiếu dữ liệu';
+  }
+  protected attendanceStatusClass(status: Attendance['status']) {
+    return status === 'ON_TIME' ? 'badge success' : status === 'LATE' ? 'badge warning' : 'badge danger';
+  }
+  protected attendanceSourceLabel(source: Attendance['source']) {
+    return source === 'SELF_SERVICE' ? 'Tự chấm công' : source === 'CAMERA_AI' ? 'Camera AI' : 'Điều chỉnh tay';
+  }
+  protected canManageAttendance() { return this.currentUser()?.role !== 'EMPLOYEE'; }
+  protected shouldSuggestExplanation(attendance: Attendance) {
+    return attendance.status === 'INCOMPLETE' || attendance.status === 'LATE';
+  }
+  protected hasExplanationRequest(attendance: Attendance) {
+    return this.requests().some((request) => request.employeeId === attendance.employeeId && request.type === 'EXPLANATION' && request.fromDate <= attendance.workDate && request.toDate >= attendance.workDate && request.status !== 'REJECTED');
+  }
+  protected explainAttendance(attendance: Attendance) {
+    this.clearRequestForm();
+    this.requestForm.employeeId = attendance.employeeId;
+    this.requestForm.type = 'EXPLANATION';
+    this.requestForm.fromDate = attendance.workDate;
+    this.requestForm.toDate = attendance.workDate;
+    this.requestForm.title = attendance.status === 'LATE' ? `Giải trình đi muộn ngày ${attendance.workDate}` : `Giải trình chấm công thiếu ngày ${attendance.workDate}`;
+    this.requestForm.reason = attendance.status === 'LATE'
+      ? `Đi muộn ngày ${attendance.workDate}. Vui lòng bổ sung nguyên nhân và xác nhận của quản lý nếu cần.`
+      : `Bản ghi chấm công ngày ${attendance.workDate} đang thiếu giờ vào hoặc giờ ra. Vui lòng giải trình nguyên nhân và đề xuất xử lý.`;
+    this.openModal('request');
+  }
+  protected employeeName(employeeId: number) { return this.employeeById(employeeId)?.fullName ?? `#${employeeId}`; }
+  protected departmentName(departmentId: number | null) { return this.departments().find((item) => item.id === departmentId)?.name ?? '-'; }
+  protected departmentStatusLabel(status: Department['status']) { return status === 'ACTIVE' ? '?ang ho?t ??ng' : '?? v? hi?u h?a'; }
+  protected departmentStatusClass(status: Department['status']) { return status === 'ACTIVE' ? 'badge' : 'badge muted'; }
+  protected canEditDepartmentParent(candidate: Department) { return candidate.status === 'ACTIVE' && candidate.id !== this.editingDepartmentId(); }
+  protected shiftName(shiftId: number) { return this.shifts().find((item) => item.id === shiftId)?.name ?? `#${shiftId}`; }
+  protected departmentPath(department: Department) { const names: string[] = [department.name]; let parentId = department.parentDepartmentId; while (parentId) { const parent = this.departments().find((item) => item.id === parentId); if (!parent) break; names.unshift(parent.name); parentId = parent.parentDepartmentId; } return names.join(' / '); }
+  protected workedHours(minutes: number) { return (minutes / 60).toFixed(1); }
+  protected json(value: unknown) { return JSON.stringify(value, null, 2); }
+  protected reportTotalWorkDays() { return (this.monthlySummary()?.employeeSummary || []).reduce((sum, row) => sum + row.totalWorkDays, 0); }
+  protected reportTotalLateCount() { return (this.monthlySummary()?.employeeSummary || []).reduce((sum, row) => sum + row.lateCount, 0); }
+  protected myUnreadNotificationCount() { const employeeId = this.currentUser()?.employeeId; return this.notifications().filter((item) => employeeId && !item.isReadByEmployeeIds.includes(employeeId)).length; }
+  protected modalTitle(type: 'create' | 'edit', entity: string) { return type === 'edit' ? `Cập nhật ${entity}` : `Tạo mới ${entity}`; }
+  protected canManageDepartments() { return this.currentUser()?.role === 'ADMIN' || this.currentUser()?.role === 'HR'; }
+  protected canCreateNotification() { return this.currentUser()?.role === 'ADMIN' || this.currentUser()?.role === 'HR' || this.currentUser()?.role === 'MANAGER'; }
+  protected notificationScopeOptions() {
+    return this.currentUser()?.role === 'MANAGER'
+      ? [
+          { value: 'DEPARTMENT', label: 'DEPARTMENT' },
+          { value: 'EMPLOYEE', label: 'EMPLOYEE' }
+        ]
+      : [
+          { value: 'GLOBAL', label: 'GLOBAL' },
+          { value: 'DEPARTMENT', label: 'DEPARTMENT' },
+          { value: 'EMPLOYEE', label: 'EMPLOYEE' }
+        ];
+  }
+
+  private openModal(modal: ModalKey) {
+    this.closeAllModals();
+    if (modal === 'account') this.accountModalOpen.set(true);
+    if (modal === 'employee') this.employeeModalOpen.set(true);
+    if (modal === 'department') this.departmentModalOpen.set(true);
+    if (modal === 'shift') this.shiftModalOpen.set(true);
+    if (modal === 'schedule') this.scheduleModalOpen.set(true);
+    if (modal === 'request') this.requestModalOpen.set(true);
+    if (modal === 'notification') this.notificationModalOpen.set(true);
+    if (modal === 'device') this.deviceModalOpen.set(true);
+    if (modal === 'camera') this.cameraModalOpen.set(true);
+    if (modal === 'attendance') this.attendanceModalOpen.set(true);
+  }
+
+  private prepareAttendanceModal(action: AttendanceAction) {
+    this.editingAttendanceId.set(null);
+    this.attendanceAction.set(action);
+    const employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1;
+    this.attendanceForm.employeeId = employeeId;
+    this.attendanceForm.workDate = this.currentDate();
+    this.attendanceForm.source = 'SELF_SERVICE';
+    if (action === 'CHECK_IN') this.attendanceForm.checkIn = '08:00';
+    if (action === 'CHECK_OUT') this.attendanceForm.checkOut = '17:00';
+  }
+
+  private clearNotificationForm() {
+    this.notificationForm.title = '';
+    this.notificationForm.message = '';
+    this.notificationForm.scope = this.currentUser()?.role === 'MANAGER' ? 'DEPARTMENT' : 'GLOBAL';
+    this.notificationForm.departmentId = this.departments()[0]?.id ?? null;
+    this.notificationForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? null;
+  }
+
+  private resetCameraForm() {
+    this.cameraForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1;
+    this.cameraForm.deviceCode = 'CAM-IT-01';
+    this.cameraForm.deviceLocation = 'Main Entrance';
+    this.cameraForm.timestamp = this.currentLocalDateTime();
+    this.cameraForm.recognitionStatus = 'MATCHED';
+    this.cameraForm.confidence = 0.96;
+    this.cameraForm.matchedLabel = '';
+    this.cameraForm.note = '';
+    this.cameraForm.preferredAction = 'AUTO';
+  }
+
+  private tabsForRole(role: CurrentUser['role'] | undefined): VisibleTab[] {
+    const commonTabs: VisibleTab[] = [
+      { key: 'dashboard', label: 'Dashboard' },
+      { key: 'profile', label: 'Hồ sơ cá nhân' },
+      { key: 'forgot-password', label: 'Quên mật khẩu' }
+    ];
+
+    switch (role) {
+      case 'ADMIN':
+        return [
+          ...commonTabs,
+          { key: 'accounts', label: 'Tài khoản' },
+          { key: 'employees', label: 'Nhân viên' },
+          { key: 'departments', label: 'Phòng ban' },
+          { key: 'shifts', label: 'Ca làm việc' },
+          { key: 'schedules', label: 'Lịch làm việc' },
+          { key: 'attendance', label: 'Chấm công' },
+          { key: 'requests', label: 'Đơn từ' },
+          { key: 'notifications', label: 'Thông báo' },
+          { key: 'reports', label: 'Báo cáo' },
+          { key: 'camera', label: 'Camera / AI' },
+          { key: 'devices', label: 'Thiết bị' },
+          { key: 'audit', label: 'Audit log' }
+        ];
+      case 'HR':
+        return [
+          ...commonTabs,
+          { key: 'employees', label: 'Nhân viên' },
+          { key: 'departments', label: 'Phòng ban' },
+          { key: 'shifts', label: 'Ca làm việc' },
+          { key: 'schedules', label: 'Lịch làm việc' },
+          { key: 'attendance', label: 'Chấm công' },
+          { key: 'requests', label: 'Đơn từ' },
+          { key: 'notifications', label: 'Thông báo' },
+          { key: 'reports', label: 'Báo cáo' },
+          { key: 'devices', label: 'Thiết bị' },
+          { key: 'audit', label: 'Audit log' }
+        ];
+      case 'MANAGER':
+        return [
+          ...commonTabs,
+          { key: 'employees', label: 'Nhân viên' },
+          { key: 'departments', label: 'Phòng ban' },
+          { key: 'shifts', label: 'Ca làm việc' },
+          { key: 'schedules', label: 'Lịch làm việc' },
+          { key: 'attendance', label: 'Chấm công' },
+          { key: 'requests', label: 'Đơn từ' },
+          { key: 'notifications', label: 'Thông báo' },
+          { key: 'reports', label: 'Báo cáo' },
+          { key: 'camera', label: 'Camera / AI' },
+          { key: 'audit', label: 'Audit log' }
+        ];
+      case 'EMPLOYEE':
+        return [
+          ...commonTabs,
+          { key: 'attendance', label: 'Chấm công' },
+          { key: 'requests', label: 'Đơn từ' },
+          { key: 'notifications', label: 'Thông báo' }
+        ];
+      default:
+        return commonTabs;
+    }
+  }
+
+  private ensureActiveTabAllowed() {
+    const tabs = this.tabsForRole(this.currentUser()?.role);
+    if (!tabs.some((item) => item.key === this.activeTab())) {
+      this.activeTab.set(tabs[0]?.key ?? 'dashboard');
+    }
+  }
+
+  private employeeById(employeeId: number | null | undefined) { return this.employees().find((item) => item.id === employeeId) ?? null; }
+  private editAttendance(attendance: Attendance) {
+    this.editingAttendanceId.set(attendance.id);
+    this.attendanceAction.set(attendance.checkOut ? 'CHECK_OUT' : 'CHECK_IN');
+    this.attendanceForm.employeeId = attendance.employeeId;
+    this.attendanceForm.workDate = attendance.workDate;
+    this.attendanceForm.checkIn = attendance.checkIn ?? '08:00';
+    this.attendanceForm.checkOut = attendance.checkOut ?? '17:00';
+    this.attendanceForm.source = attendance.source;
+  }
+  private clearAttendanceForm() {
+    this.editingAttendanceId.set(null);
+    this.attendanceForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1;
+    this.attendanceForm.workDate = this.currentDate();
+    this.attendanceForm.checkIn = '08:00';
+    this.attendanceForm.checkOut = '17:00';
+    this.attendanceForm.source = 'SELF_SERVICE';
+  }
+  private clearRequestForm() { this.editingRequestId.set(null); this.requestForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; this.requestForm.type = 'LEAVE'; this.requestForm.title = ''; this.requestForm.reason = ''; this.requestForm.fromDate = this.currentDate(); this.requestForm.toDate = this.currentDate(); this.requestForm.status = 'DRAFT'; }
+
+  private loadAll() { this.loadDashboard(); this.loadProfile(); this.loadDepartments(); this.loadEmployees(); this.loadAccounts(); this.loadShifts(); this.loadSchedules(); this.loadAttendances(); this.loadRequests(); this.loadNotifications(); this.loadAuditLogs(); this.loadFaceEvents(); this.loadDevices(); this.loadMonthlyReport(); this.syncDefaultSelections(); }
+  private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.selectedCameraEmployeeId.set(this.selectedCameraEmployeeId() ?? firstEmployeeId); }
+  private loadDashboard() { this.get<DashboardResponse>('/dashboard', (data) => this.dashboard.set(data)); }
+  private loadProfile() { this.get<ProfileResponse>('/profile', (data) => this.profile.set(data)); }
+  private loadDepartments() { this.get<Department[]>('/departments', (data) => { this.departments.set(data); this.syncDefaultSelections(); }); }
+  private loadEmployees() { this.get<Employee[]>('/employees', (data) => { this.employees.set(data); this.syncDefaultSelections(); }); }
+  private loadAccounts() { if (this.currentUser()?.role === 'ADMIN') this.get<UserAccount[]>('/accounts', (data) => this.accounts.set(data)); }
+  private loadShifts() { this.get<Shift[]>('/shifts', (data) => { this.shifts.set(data); this.syncDefaultSelections(); }); }
+  private loadSchedules() { this.get<Schedule[]>('/schedules', (data) => this.schedules.set(data)); }
+  private loadAttendances() { this.get<Attendance[]>('/attendances', (data) => this.attendances.set(data)); }
+  private loadRequests() { this.get<LeaveRequest[]>('/requests', (data) => this.requests.set(data)); }
+  private loadNotifications() { this.get<Notification[]>('/notifications', (data) => this.notifications.set(data), false); }
+  protected loadFaceEvents() { const employeeIdQuery = this.selectedCameraEmployeeId() ? `?employeeId=${this.selectedCameraEmployeeId()}` : ''; this.get<FaceEvent[]>(`/face-events${employeeIdQuery}`, (data) => this.faceEvents.set(data), false); }
+  private loadDevices() { this.get<AttendanceDevice[]>('/attendance-devices', (data) => this.attendanceDevices.set(data), false); }
+  private refreshAttendanceViews() { this.loadAttendances(); this.loadRequests(); this.loadDashboard(); this.loadMonthlyReport(); this.loadProfile(); this.loadAuditLogs(); }
+
+  private get<T>(path: string, onSuccess: (data: T) => void, showError = true) { this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: onSuccess, error: (error) => { if (showError) this.errorMessage.set(error.error?.message || 'Tải dữ liệu thất bại.'); } }); }
+  private post(path: string, body: unknown, onSuccess: () => void) { this.clearMessages(); this.http.post(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.errorMessage.set(error.error?.message || 'Thao tác thất bại.') }); }
+  private put(path: string, body: unknown, onSuccess: () => void) { this.clearMessages(); this.http.put(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.errorMessage.set(error.error?.message || 'Cập nhật thất bại.') }); }
+  private patch(path: string, body: unknown, onSuccess: () => void) { this.clearMessages(); this.http.patch(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.errorMessage.set(error.error?.message || 'Cập nhật thất bại.') }); }
+  private delete(path: string, onSuccess: () => void) { this.clearMessages(); this.http.delete(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: () => onSuccess(), error: (error) => this.errorMessage.set(error.error?.message || 'Xóa thất bại.') }); }
+  private authHeaders() { return new HttpHeaders({ Authorization: `Bearer ${this.token()}` }); }
+  private clearMessages() { this.errorMessage.set(''); this.successMessage.set(''); }
+  private resetCollections() { this.dashboard.set(null); this.profile.set(null); this.departments.set([]); this.employees.set([]); this.accounts.set([]); this.shifts.set([]); this.schedules.set([]); this.attendances.set([]); this.requests.set([]); this.notifications.set([]); this.auditLogs.set([]); this.faceEvents.set([]); this.attendanceDevices.set([]); this.monthlySummary.set(null); }
+  private currentDate() { return new Date().toISOString().slice(0, 10); }
+  private currentMonth() { return new Date().toISOString().slice(0, 7); }
+  private currentLocalDateTime() { return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+  private toDateTimeLocal(value: string | null | undefined) { return value ? new Date(value).toISOString().slice(0, 16) : ''; }
+  private readJson(key: string) { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
+}

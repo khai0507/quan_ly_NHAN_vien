@@ -1,0 +1,22 @@
+You are improving the UI of an Angular standalone attendance management frontend to look much more professional and less cluttered.
+
+Project:
+C:\Users\luuqu\Documents\attendance-management-system\attendance-fe
+
+Goals:
+- Keep current functionality intact.
+- Redesign the visual hierarchy in src/app/app.html and src/app/app.scss (and app.ts only if needed for UI niceties).
+- Make it feel like a polished internal admin dashboard.
+- Improve spacing, typography, card hierarchy, responsive layout, table readability, form grouping, action bars, badges, panels, topbar, sidebar, empty-ish states where practical.
+- Reduce the cramped feeling.
+- Prefer cleaner sections, toolbar rows, grouped cards, subtle borders/backgrounds, better button variants, and more readable tables/forms.
+- Preserve Angular template syntax and current tabs/features.
+- Build the frontend after changes and fix any compile issues.
+
+Constraints:
+- Do not break existing API flows.
+- Focus on HTML/CSS polish over feature work.
+- Keep text mostly Vietnamese as-is.
+- Edit files directly in this project.
+
+When done, print a concise summary of changed files and the visual improvements made.

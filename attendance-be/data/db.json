@@ -1,0 +1,398 @@
+{
+  "users": [
+    {
+      "id": 1,
+      "username": "admin",
+      "password": "123456",
+      "fullName": "System Admin",
+      "role": "ADMIN"
+    },
+    {
+      "id": 2,
+      "username": "hr",
+      "password": "123456",
+      "fullName": "Human Resources",
+      "role": "HR",
+      "employeeId": 1
+    },
+    {
+      "id": 3,
+      "username": "manager",
+      "password": "123456",
+      "fullName": "IT Manager",
+      "role": "MANAGER",
+      "employeeId": 2
+    },
+    {
+      "id": 4,
+      "username": "employee",
+      "password": "123456",
+      "fullName": "Nguyen Van A",
+      "role": "EMPLOYEE",
+      "employeeId": 3
+    },
+    {
+      "id": 5,
+      "username": "employee2",
+      "password": "123456",
+      "fullName": "Tran Thi B",
+      "role": "EMPLOYEE",
+      "employeeId": 4
+    }
+  ],
+  "departments": [
+    {
+      "id": 1,
+      "code": "HR",
+      "name": "Human Resources",
+      "parentDepartmentId": null,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 2,
+      "code": "IT",
+      "name": "Information Technology",
+      "parentDepartmentId": null,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 3,
+      "code": "OPS",
+      "name": "Operations",
+      "parentDepartmentId": null,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 4,
+      "code": "123",
+      "name": "123",
+      "parentDepartmentId": null,
+      "status": "ACTIVE"
+    }
+  ],
+  "employees": [
+    {
+      "id": 1,
+      "code": "EMP001",
+      "fullName": "Human Resources",
+      "email": "hr@company.local",
+      "phone": "0900000001",
+      "departmentId": 1,
+      "position": "HR Specialist",
+      "managerId": null,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 2,
+      "code": "EMP002",
+      "fullName": "IT Manager",
+      "email": "manager@company.local",
+      "phone": "0900000002",
+      "departmentId": 2,
+      "position": "Manager",
+      "managerId": null,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 3,
+      "code": "EMP003",
+      "fullName": "Nguyen Van A",
+      "email": "employee@company.local",
+      "phone": "0900000003",
+      "departmentId": 2,
+      "position": "Frontend Developer",
+      "managerId": 2,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 4,
+      "code": "EMP004",
+      "fullName": "Tran Thi B",
+      "email": "employee2@company.local",
+      "phone": "0900000004",
+      "departmentId": 2,
+      "position": "Backend Developer",
+      "managerId": 2,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 5,
+      "code": "234",
+      "fullName": "324",
+      "email": "luuquoc4khai7@gmail.com",
+      "phone": "234",
+      "departmentId": 4,
+      "position": "234",
+      "managerId": null,
+      "status": "ACTIVE"
+    },
+    {
+      "id": 6,
+      "code": "123",
+      "fullName": "123",
+      "email": "luuquock23hai7@gmail.com",
+      "phone": "123",
+      "departmentId": 1,
+      "position": "112",
+      "managerId": null,
+      "status": "ACTIVE"
+    }
+  ],
+  "shifts": [
+    {
+      "id": 1,
+      "code": "HC",
+      "name": "Office Shift",
+      "startTime": "08:00",
+      "endTime": "17:00",
+      "lateGraceMinutes": 5
+    },
+    {
+      "id": 2,
+      "code": "MID",
+      "name": "Mid Shift",
+      "startTime": "09:00",
+      "endTime": "18:00",
+      "lateGraceMinutes": 10
+    }
+  ],
+  "schedules": [
+    {
+      "id": 1,
+      "employeeId": 3,
+      "shiftId": 1,
+      "workDate": "2026-04-01",
+      "note": "Main sprint work"
+    },
+    {
+      "id": 2,
+      "employeeId": 3,
+      "shiftId": 1,
+      "workDate": "2026-04-02",
+      "note": "Main sprint work"
+    },
+    {
+      "id": 3,
+      "employeeId": 3,
+      "shiftId": 1,
+      "workDate": "2026-04-03",
+      "note": "Client demo prep"
+    },
+    {
+      "id": 4,
+      "employeeId": 4,
+      "shiftId": 2,
+      "workDate": "2026-04-02",
+      "note": "API polish"
+    },
+    {
+      "id": 5,
+      "employeeId": 4,
+      "shiftId": 2,
+      "workDate": "2026-04-03",
+      "note": "API polish"
+    }
+  ],
+  "attendances": [
+    {
+      "id": 1,
+      "employeeId": 3,
+      "workDate": "2026-04-01",
+      "checkIn": "08:01",
+      "checkOut": "17:05",
+      "status": "ON_TIME",
+      "source": "SELF_SERVICE"
+    },
+    {
+      "id": 2,
+      "employeeId": 3,
+      "workDate": "2026-04-02",
+      "checkIn": "08:12",
+      "checkOut": "17:00",
+      "status": "LATE",
+      "source": "SELF_SERVICE"
+    },
+    {
+      "id": 3,
+      "employeeId": 3,
+      "workDate": "2026-04-03",
+      "checkIn": "08:00",
+      "checkOut": null,
+      "status": "INCOMPLETE",
+      "source": "CAMERA_AI"
+    },
+    {
+      "id": 4,
+      "employeeId": 4,
+      "workDate": "2026-04-02",
+      "checkIn": "09:06",
+      "checkOut": "18:02",
+      "status": "ON_TIME",
+      "source": "MANUAL"
+    },
+    {
+      "id": 5,
+      "employeeId": 4,
+      "workDate": "2026-04-03",
+      "checkIn": null,
+      "checkOut": "18:04",
+      "status": "INCOMPLETE",
+      "source": "MANUAL"
+    }
+  ],
+  "requests": [
+    {
+      "id": 1,
+      "employeeId": 3,
+      "type": "LEAVE",
+      "title": "One day leave",
+      "reason": "Personal work",
+      "fromDate": "2026-04-08",
+      "toDate": "2026-04-08",
+      "status": "PENDING",
+      "createdBy": "employee",
+      "reviewer": null
+    },
+    {
+      "id": 2,
+      "employeeId": 4,
+      "type": "OT",
+      "title": "Release support",
+      "reason": "Need support for release night",
+      "fromDate": "2026-04-05",
+      "toDate": "2026-04-05",
+      "status": "APPROVED",
+      "createdBy": "employee2",
+      "reviewer": "manager"
+    }
+  ],
+  "auditLogs": [
+    {
+      "id": 8,
+      "action": "CREATE",
+      "entity": "EMPLOYEE",
+      "entityId": 6,
+      "actor": "admin",
+      "actorRole": "ADMIN",
+      "createdAt": "2026-04-03T08:40:11.466Z",
+      "summary": "Created employee 123",
+      "metadata": {
+        "id": 6,
+        "code": "123",
+        "fullName": "123",
+        "email": "luuquock23hai7@gmail.com",
+        "phone": "123",
+        "departmentId": 1,
+        "position": "112",
+        "managerId": null,
+        "status": "ACTIVE"
+      }
+    },
+    {
+      "id": 7,
+      "action": "LOGIN",
+      "entity": "AUTH",
+      "entityId": 2,
+      "actor": "hr",
+      "actorRole": "HR",
+      "createdAt": "2026-04-03T08:39:38.200Z",
+      "summary": "User hr logged in",
+      "metadata": {}
+    },
+    {
+      "id": 6,
+      "action": "CREATE",
+      "entity": "EMPLOYEE",
+      "entityId": 5,
+      "actor": "admin",
+      "actorRole": "ADMIN",
+      "createdAt": "2026-04-03T08:31:57.619Z",
+      "summary": "Created employee 324",
+      "metadata": {
+        "id": 5,
+        "code": "234",
+        "fullName": "324",
+        "email": "luuquoc4khai7@gmail.com",
+        "phone": "234",
+        "departmentId": 4,
+        "position": "234",
+        "managerId": null,
+        "status": "ACTIVE"
+      }
+    },
+    {
+      "id": 5,
+      "action": "CREATE",
+      "entity": "DEPARTMENT",
+      "entityId": 4,
+      "actor": "admin",
+      "actorRole": "ADMIN",
+      "createdAt": "2026-04-03T08:31:32.996Z",
+      "summary": "Created department 123",
+      "metadata": {
+        "id": 4,
+        "code": "123",
+        "name": "123",
+        "parentDepartmentId": null
+      }
+    },
+    {
+      "id": 4,
+      "action": "LOGIN",
+      "entity": "AUTH",
+      "entityId": 1,
+      "actor": "admin",
+      "actorRole": "ADMIN",
+      "createdAt": "2026-04-03T08:11:05.593Z",
+      "summary": "User admin logged in",
+      "metadata": {}
+    },
+    {
+      "id": 3,
+      "action": "LOGIN",
+      "entity": "AUTH",
+      "entityId": 1,
+      "actor": "admin",
+      "actorRole": "ADMIN",
+      "createdAt": "2026-04-03T08:03:23.873Z",
+      "summary": "User admin logged in",
+      "metadata": {}
+    },
+    {
+      "id": 2,
+      "action": "LOGIN",
+      "entity": "AUTH",
+      "entityId": 1,
+      "actor": "admin",
+      "actorRole": "ADMIN",
+      "createdAt": "2026-04-03T08:01:46.228Z",
+      "summary": "User admin logged in",
+      "metadata": {}
+    },
+    {
+      "id": 1,
+      "action": "SEED_DATA",
+      "entity": "SYSTEM",
+      "entityId": null,
+      "actor": "system",
+      "actorRole": "SYSTEM",
+      "createdAt": "2026-04-03T03:00:00.000Z",
+      "summary": "Seed data created for MVP demo",
+      "metadata": {
+        "source": "seed"
+      }
+    }
+  ],
+  "faceEvents": [
+    {
+      "id": 1,
+      "employeeId": 3,
+      "attendanceId": 3,
+      "deviceCode": "CAM-IT-01",
+      "capturedAt": "2026-04-03T01:00:00.000Z",
+      "eventType": "CHECK_IN",
+      "confidence": 0.98,
+      "note": "Mock camera recognition"
+    }
+  ]
+}
