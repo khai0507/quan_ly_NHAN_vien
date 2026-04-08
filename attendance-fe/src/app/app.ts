@@ -769,8 +769,7 @@ export class App {
   private tabsForRole(role: CurrentUser['role'] | undefined): VisibleTab[] {
     const commonTabs: VisibleTab[] = [
       { key: 'dashboard', label: 'Dashboard' },
-      { key: 'profile', label: 'Hồ sơ cá nhân' },
-      { key: 'forgot-password', label: 'Quên mật khẩu' }
+      { key: 'profile', label: 'Hồ sơ cá nhân' }
     ];
 
     switch (role) {
