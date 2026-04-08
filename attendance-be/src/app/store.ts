@@ -70,9 +70,9 @@ async function createFileStore(filePath: string, status: StoreStatus): Promise<A
   let state: Database;
   try {
     const raw = await fs.readFile(resolvedFile, 'utf8');
-    state = JSON.parse(raw) as Database;
+    state = normalizeDatabaseShape(JSON.parse(raw) as Database);
   } catch {
-    state = cloneSeedDatabase();
+    state = normalizeDatabaseShape(cloneSeedDatabase());
     await fs.writeFile(resolvedFile, JSON.stringify(state, null, 2), 'utf8');
   }
 
