@@ -9,6 +9,14 @@ const port = Number(process.env.PORT || 3000);
 const jwtSecret = process.env.JWT_SECRET || 'attendance-secret';
 const qrAutoCreateHour = Number(process.env.QR_AUTO_CREATE_HOUR || 8);
 
+process.on('unhandledRejection', (error) => {
+  console.error('[runtime] Unhandled promise rejection', error);
+});
+
+process.on('uncaughtException', (error) => {
+  console.error('[runtime] Uncaught exception', error);
+});
+
 function currentLocalDateParts() {
   const now = new Date();
   const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
