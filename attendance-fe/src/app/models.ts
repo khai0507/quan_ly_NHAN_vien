@@ -5,8 +5,10 @@ export type DepartmentStatus = 'ACTIVE' | 'INACTIVE';
 export type EmployeeStatus = 'ACTIVE' | 'INACTIVE';
 export type AccountStatus = 'ACTIVE' | 'INACTIVE';
 export type AttendanceStatus = 'ON_TIME' | 'LATE' | 'INCOMPLETE';
-export type AttendanceSource = 'MANUAL' | 'SELF_SERVICE' | 'CAMERA_AI';
+export type AttendanceSource = 'MANUAL' | 'SELF_SERVICE' | 'CAMERA_AI' | 'QR_CODE';
 export type FaceEventType = 'CHECK_IN' | 'CHECK_OUT' | 'REJECTED';
+export type QrAttendanceSessionStatus = 'ACTIVE' | 'EXPIRED' | 'CLOSED';
+export type QrAttendanceSessionMode = 'CHECK_IN' | 'CHECK_OUT';
 export type FaceRecognitionStatus = 'MATCHED' | 'NO_MATCH' | 'LOW_CONFIDENCE' | 'DUPLICATE_SCAN';
 
 export type CurrentUser = {
@@ -151,6 +153,20 @@ export type AttendanceDevice = {
   type: 'KIOSK' | 'CAMERA';
   status: 'ACTIVE' | 'INACTIVE';
   lastSyncAt: string | null;
+  note: string;
+};
+
+export type QrAttendanceSession = {
+  id: number;
+  token: string;
+  title: string;
+  workDate: string;
+  shiftId: number | null;
+  mode: QrAttendanceSessionMode;
+  status: QrAttendanceSessionStatus;
+  expiresAt: string;
+  createdAt: string;
+  createdBy: string;
   note: string;
 };
 

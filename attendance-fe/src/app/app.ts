@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import QRCode from 'qrcode';
 
 import {
   AccountMutationResponse,
@@ -19,6 +20,7 @@ import {
   MonthlyAttendanceResponse,
   Notification,
   ProfileResponse,
+  QrAttendanceSession,
   Schedule,
   Shift,
   UserAccount
@@ -64,6 +66,10 @@ export class App {
   protected readonly auditLogs = signal<AuditLog[]>([]);
   protected readonly faceEvents = signal<FaceEvent[]>([]);
   protected readonly attendanceDevices = signal<AttendanceDevice[]>([]);
+  protected readonly qrAttendanceSessions = signal<QrAttendanceSession[]>([]);
+  protected readonly activeQrSession = signal<QrAttendanceSession | null>(null);
+  protected readonly activeQrPayload = signal('');
+  protected readonly activeQrImage = signal('');
   protected readonly monthlySummary = signal<MonthlyAttendanceResponse | null>(null);
   protected readonly demoAccounts = signal<DemoAccount[]>(this.readJson('attendance_demo_accounts') ?? []);
   protected readonly selectedAuditLog = signal<AuditLog | null>(null);
@@ -109,6 +115,8 @@ export class App {
   protected readonly cameraForm = { employeeId: 1, deviceCode: 'CAM-IT-01', deviceLocation: 'Main Entrance', timestamp: this.currentLocalDateTime(), recognitionStatus: 'MATCHED', confidence: 0.96, matchedLabel: '', note: '', preferredAction: 'AUTO' };
   protected readonly notificationForm = { title: '', message: '', scope: 'GLOBAL', departmentId: null as number | null, employeeId: null as number | null };
   protected readonly deviceForm = { code: '', name: '', location: '', type: 'CAMERA', status: 'ACTIVE', lastSyncAt: '', note: '' };
+  protected readonly qrSessionForm = { title: '', workDate: this.currentDate(), shiftId: '' as string | number, mode: 'CHECK_IN' as QrAttendanceSession['mode'], expiresAt: '', note: '' };
+  protected readonly qrScanForm = { token: '' };
 
   protected readonly visibleTabs = computed(() => this.tabsForRole(this.currentUser()?.role));
   protected readonly selectedCameraEmployee = computed(() => this.employeeById(this.selectedCameraEmployeeId()));
@@ -137,6 +145,9 @@ export class App {
       incomplete: list.filter((item) => item.status === 'INCOMPLETE').length
     };
   });
+  protected readonly isQrManager = computed(() => ['ADMIN', 'HR'].includes(this.currentUser()?.role ?? ''));
+  protected readonly canUseQrAttendance = computed(() => !!this.currentUser()?.employeeId);
+  protected readonly activeQrSessions = computed(() => this.qrAttendanceSessions().filter((item) => item.status === 'ACTIVE'));
   protected readonly isAnyModalOpen = computed(() => [
     this.accountModalOpen(),
     this.employeeModalOpen(),
@@ -153,6 +164,7 @@ export class App {
   ].some(Boolean));
 
   constructor() {
+    this.clearQrSessionForm();
     this.ensureActiveTabAllowed();
     if (this.token()) this.loadAll();
   }
@@ -428,6 +440,49 @@ export class App {
   protected editDevice(device: AttendanceDevice) { this.editingDeviceId.set(device.id); this.deviceForm.code = device.code; this.deviceForm.name = device.name; this.deviceForm.location = device.location; this.deviceForm.type = device.type; this.deviceForm.status = device.status; this.deviceForm.lastSyncAt = this.toDateTimeLocal(device.lastSyncAt); this.deviceForm.note = device.note; }
   protected clearDeviceForm() { this.editingDeviceId.set(null); this.deviceForm.code = ''; this.deviceForm.name = ''; this.deviceForm.location = ''; this.deviceForm.type = 'CAMERA'; this.deviceForm.status = 'ACTIVE'; this.deviceForm.lastSyncAt = ''; this.deviceForm.note = ''; }
 
+  protected createQrAttendanceSession() {
+    const payload = {
+      title: this.qrSessionForm.title,
+      workDate: this.qrSessionForm.workDate,
+      shiftId: this.qrSessionForm.shiftId === '' ? null : Number(this.qrSessionForm.shiftId),
+      mode: this.qrSessionForm.mode,
+      expiresAt: this.qrSessionForm.expiresAt ? new Date(this.qrSessionForm.expiresAt).toISOString() : null,
+      note: this.qrSessionForm.note
+    };
+    this.post<QrAttendanceSession & { qrPayload: string }>('/qr-attendance-sessions', payload, async (response) => {
+      this.showSuccess('Đã tạo phiên QR chấm công.');
+      await this.activateQrSession(response, response.qrPayload);
+      this.loadQrAttendanceSessions();
+      this.loadAuditLogs();
+    });
+  }
+
+  protected async showQrSession(session: QrAttendanceSession) {
+    await this.activateQrSession(session, JSON.stringify({ type: 'ATTENDANCE_QR', token: session.token }));
+  }
+
+  protected closeQrAttendanceSession(session: QrAttendanceSession) {
+    this.patch(`/qr-attendance-sessions/${session.id}/close`, {}, () => {
+      this.showSuccess('Đã đóng phiên QR.');
+      if (this.activeQrSession()?.id === session.id) {
+        this.activeQrSession.set(null);
+        this.activeQrPayload.set('');
+        this.activeQrImage.set('');
+      }
+      this.loadQrAttendanceSessions();
+      this.loadAuditLogs();
+    });
+  }
+
+  protected submitQrAttendance() {
+    this.post<{ attendance: Attendance; session: QrAttendanceSession }>('/qr-attendance-sessions/scan', this.qrScanForm, (response) => {
+      this.showSuccess(`Quét QR ${response.session.mode === 'CHECK_IN' ? 'check-in' : 'check-out'} thành công.`);
+      this.qrScanForm.token = '';
+      this.refreshAttendanceViews();
+      this.loadQrAttendanceSessions();
+    });
+  }
+
   protected saveAccount() {
     const done = (response?: AccountMutationResponse) => {
       const baseMessage = this.accountForm.id ? 'Đã cập nhật tài khoản.' : 'Đã tạo tài khoản.';
@@ -493,9 +548,12 @@ export class App {
     return status === 'ON_TIME' ? 'badge success' : status === 'LATE' ? 'badge warning' : 'badge danger';
   }
   protected attendanceSourceLabel(source: Attendance['source']) {
-    return source === 'SELF_SERVICE' ? 'Tự chấm công' : source === 'CAMERA_AI' ? 'Camera AI' : 'Điều chỉnh tay';
+    return source === 'SELF_SERVICE' ? 'Tự chấm công' : source === 'CAMERA_AI' ? 'Camera AI' : source === 'QR_CODE' ? 'QR Code' : 'Điều chỉnh tay';
   }
   protected canManageAttendance() { return this.currentUser()?.role !== 'EMPLOYEE'; }
+  protected qrSessionModeLabel(mode: QrAttendanceSession['mode']) { return mode === 'CHECK_IN' ? 'Check-in' : 'Check-out'; }
+  protected qrSessionStatusLabel(status: QrAttendanceSession['status']) { return status === 'ACTIVE' ? 'Đang hoạt động' : status === 'EXPIRED' ? 'Hết hạn' : 'Đã đóng'; }
+  protected qrSessionShiftLabel(session: QrAttendanceSession) { return session.shiftId ? this.shiftName(session.shiftId) : 'Tất cả ca'; }
   protected shouldSuggestExplanation(attendance: Attendance) {
     return attendance.status === 'INCOMPLETE' || attendance.status === 'LATE';
   }
@@ -652,6 +710,15 @@ export class App {
     this.notificationForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? null;
   }
 
+  private clearQrSessionForm() {
+    this.qrSessionForm.title = '';
+    this.qrSessionForm.workDate = this.currentDate();
+    this.qrSessionForm.shiftId = this.shifts()[0]?.id ?? '';
+    this.qrSessionForm.mode = 'CHECK_IN';
+    this.qrSessionForm.expiresAt = this.currentLocalDateTime();
+    this.qrSessionForm.note = '';
+  }
+
   private resetCameraForm() {
     this.cameraForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1;
     this.cameraForm.deviceCode = 'CAM-IT-01';
@@ -755,8 +822,8 @@ export class App {
   }
   private clearRequestForm() { this.editingRequestId.set(null); this.requestForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; this.requestForm.type = 'LEAVE'; this.requestForm.title = ''; this.requestForm.reason = ''; this.requestForm.fromDate = this.currentDate(); this.requestForm.toDate = this.currentDate(); this.requestForm.status = 'DRAFT'; }
 
-  private loadAll() { this.loadDashboard(); this.loadProfile(); this.loadDepartments(); this.loadEmployees(); this.loadAccounts(); this.loadShifts(); this.loadSchedules(); this.loadAttendances(); this.loadRequests(); this.loadNotifications(); this.loadAuditLogs(); this.loadFaceEvents(); this.loadDevices(); this.loadMonthlyReport(); this.syncDefaultSelections(); }
-  private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.selectedCameraEmployeeId.set(this.selectedCameraEmployeeId() ?? firstEmployeeId); }
+  private loadAll() { this.loadDashboard(); this.loadProfile(); this.loadDepartments(); this.loadEmployees(); this.loadAccounts(); this.loadShifts(); this.loadSchedules(); this.loadAttendances(); this.loadRequests(); this.loadNotifications(); this.loadAuditLogs(); this.loadFaceEvents(); this.loadDevices(); this.loadQrAttendanceSessions(); this.loadMonthlyReport(); this.syncDefaultSelections(); }
+  private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.qrSessionForm.shiftId ||= firstShiftId; this.selectedCameraEmployeeId.set(this.selectedCameraEmployeeId() ?? firstEmployeeId); }
   private loadDashboard() { this.get<DashboardResponse>('/dashboard', (data) => this.dashboard.set(data)); }
   private loadProfile() { this.get<ProfileResponse>('/profile', (data) => this.profile.set(data)); }
   private loadDepartments() { this.get<Department[]>('/departments', (data) => { this.departments.set(data); this.syncDefaultSelections(); }); }
@@ -769,7 +836,25 @@ export class App {
   private loadNotifications() { this.get<Notification[]>('/notifications', (data) => this.notifications.set(data), false); }
   protected loadFaceEvents() { const employeeIdQuery = this.selectedCameraEmployeeId() ? `?employeeId=${this.selectedCameraEmployeeId()}` : ''; this.get<FaceEvent[]>(`/face-events${employeeIdQuery}`, (data) => this.faceEvents.set(data), false); }
   private loadDevices() { this.get<AttendanceDevice[]>('/attendance-devices', (data) => this.attendanceDevices.set(data), false); }
+  protected loadQrAttendanceSessions() {
+    this.get<QrAttendanceSession[]>('/qr-attendance-sessions', async (data) => {
+      this.qrAttendanceSessions.set(data);
+      const current = this.activeQrSession();
+      const refreshed = current ? data.find((item) => item.id === current.id) ?? null : data[0] ?? null;
+      if (refreshed) await this.showQrSession(refreshed); else {
+        this.activeQrSession.set(null);
+        this.activeQrPayload.set('');
+        this.activeQrImage.set('');
+      }
+    }, false);
+  }
   private refreshAttendanceViews() { this.loadAttendances(); this.loadRequests(); this.loadDashboard(); this.loadMonthlyReport(); this.loadProfile(); this.loadAuditLogs(); }
+
+  private async activateQrSession(session: QrAttendanceSession, payload: string) {
+    this.activeQrSession.set(session);
+    this.activeQrPayload.set(payload);
+    this.activeQrImage.set(await QRCode.toDataURL(payload, { width: 280, margin: 1 }));
+  }
 
   private get<T>(path: string, onSuccess: (data: T) => void, showError = true) { this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: onSuccess, error: (error) => { if (showError) this.showError(this.resolveErrorMessage(error, 'Tải dữ liệu thất bại.')); } }); }
   private post<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.post<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Thao tác thất bại.')) }); }
@@ -827,7 +912,7 @@ export class App {
     this.errorMessage.set('');
     this.successMessage.set('');
   }
-  private resetCollections() { this.dashboard.set(null); this.profile.set(null); this.departments.set([]); this.employees.set([]); this.accounts.set([]); this.shifts.set([]); this.schedules.set([]); this.attendances.set([]); this.requests.set([]); this.notifications.set([]); this.auditLogs.set([]); this.faceEvents.set([]); this.attendanceDevices.set([]); this.monthlySummary.set(null); }
+  private resetCollections() { this.dashboard.set(null); this.profile.set(null); this.departments.set([]); this.employees.set([]); this.accounts.set([]); this.shifts.set([]); this.schedules.set([]); this.attendances.set([]); this.requests.set([]); this.notifications.set([]); this.auditLogs.set([]); this.faceEvents.set([]); this.attendanceDevices.set([]); this.qrAttendanceSessions.set([]); this.activeQrSession.set(null); this.activeQrPayload.set(''); this.activeQrImage.set(''); this.monthlySummary.set(null); }
   private currentDate() { return new Date().toISOString().slice(0, 10); }
   private currentMonth() { return new Date().toISOString().slice(0, 7); }
   private currentLocalDateTime() { return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16); }

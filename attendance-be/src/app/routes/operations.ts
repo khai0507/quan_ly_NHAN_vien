@@ -1,3 +1,5 @@
+import crypto from 'node:crypto';
+
 import { Router } from 'express';
 
 import { authGuard, requireUser } from '../auth';
@@ -27,7 +29,7 @@ import {
   validateRequestRelations,
   validateScheduleRelations
 } from '../logic';
-import { AppStore, Attendance, FaceEvent, LeaveRequest, Schedule } from '../types';
+import { AppStore, Attendance, Database, FaceEvent, LeaveRequest, QrAttendanceSession, Schedule } from '../types';
 import { ensurePositiveInteger, optionalString, requiredDate, requiredEnum, requiredTime } from '../validation';
 
 function processingTimeFromConfidence(confidence: number): number {
@@ -40,6 +42,47 @@ function parseLimit(value: unknown, fallback = 200): number {
   const parsed = Number(normalized);
   if (!Number.isFinite(parsed)) return fallback;
   return Math.max(1, Math.min(500, parsed));
+}
+
+function syncQrSessionStatus(session: QrAttendanceSession, nowIso: string): QrAttendanceSession {
+  if (session.status === 'ACTIVE' && session.expiresAt < nowIso) {
+    session.status = 'EXPIRED';
+  }
+  return session;
+}
+
+function createQrAttendanceToken(): string {
+  return crypto.randomBytes(8).toString('hex').toUpperCase();
+}
+
+function upsertAttendanceByMode(db: Database, employeeId: number, workDate: string, timeValue: string, mode: 'CHECK_IN' | 'CHECK_OUT', source: Attendance['source']): Attendance {
+  let attendance = db.attendances.find((item) => item.employeeId === employeeId && item.workDate === workDate);
+
+  if (mode === 'CHECK_IN') {
+    if (!attendance) {
+      attendance = { id: nextId(db.attendances), employeeId, workDate, checkIn: timeValue, checkOut: null, source, status: buildAttendanceStatus(db, employeeId, workDate, timeValue, null) };
+      db.attendances.push(attendance);
+      return attendance;
+    }
+
+    assert(!attendance.checkIn, 409, 'Attendance already has a check-in. Use manager/HR manual update if correction is required.');
+    if (attendance.checkOut) {
+      assert(timeToMinutes(timeValue) <= timeToMinutes(attendance.checkOut), 400, 'checkIn must not be after the recorded checkOut.');
+    }
+    attendance.checkIn = timeValue;
+    attendance.source = source;
+    attendance.status = buildAttendanceStatus(db, employeeId, workDate, attendance.checkIn, attendance.checkOut);
+    return attendance;
+  }
+
+  assert(attendance, 404, 'No attendance found for this employee and workDate.');
+  assert(attendance.checkIn, 409, 'You need to check in before checking out.');
+  assert(!attendance.checkOut, 409, 'Attendance already has a check-out. Use manager/HR manual update if correction is required.');
+  assert(timeToMinutes(attendance.checkIn) <= timeToMinutes(timeValue), 400, 'checkOut must not be before checkIn.');
+  attendance.checkOut = timeValue;
+  attendance.source = source;
+  attendance.status = buildAttendanceStatus(db, employeeId, workDate, attendance.checkIn, attendance.checkOut);
+  return attendance;
 }
 
 export function createOperationsRouter(store: AppStore, jwtSecret: string) {
@@ -96,6 +139,93 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     res.json({ success: true });
   });
 
+  router.get('/qr-attendance-sessions', authGuard(jwtSecret), (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const nowIso = new Date().toISOString();
+    db.qrAttendanceSessions.forEach((session) => syncQrSessionStatus(session, nowIso));
+    const sessions = sortByIdDesc(
+      db.qrAttendanceSessions.filter((session) => (user.role === 'EMPLOYEE' ? session.status === 'ACTIVE' : true))
+    );
+    res.json(sessions);
+  });
+
+  router.post('/qr-attendance-sessions', authGuard(jwtSecret, ['ADMIN', 'HR']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const workDate = requiredDate(req.body.workDate, 'workDate');
+    const expiresAt = req.body.expiresAt ? new Date(String(req.body.expiresAt)).toISOString() : new Date(`${workDate}T23:59:59.000Z`).toISOString();
+    const mode = requiredEnum(req.body.mode, 'mode', ['CHECK_IN', 'CHECK_OUT'] as const);
+    const shiftId = req.body.shiftId === null || req.body.shiftId === undefined || req.body.shiftId === '' ? null : ensurePositiveInteger(req.body.shiftId, 'shiftId');
+    const title = optionalString(req.body.title) || `QR ${mode === 'CHECK_IN' ? 'check-in' : 'check-out'} ${workDate}`;
+    const note = optionalString(req.body.note);
+    if (shiftId !== null) {
+      assert(db.shifts.some((shift) => shift.id === shiftId), 400, 'shiftId does not exist.');
+    }
+
+    const session: QrAttendanceSession = {
+      id: nextId(db.qrAttendanceSessions),
+      token: createQrAttendanceToken(),
+      title,
+      workDate,
+      shiftId,
+      mode,
+      status: expiresAt <= new Date().toISOString() ? 'EXPIRED' : 'ACTIVE',
+      expiresAt,
+      createdAt: new Date().toISOString(),
+      createdBy: user.username,
+      note
+    };
+
+    db.qrAttendanceSessions.push(session);
+    appendAudit(db, user, 'QR_ATTENDANCE_SESSION', session.id, 'CREATE', `Created QR attendance session ${session.id}`, session);
+    await store.save();
+    res.status(201).json({
+      ...session,
+      qrPayload: JSON.stringify({ type: 'ATTENDANCE_QR', token: session.token })
+    });
+  });
+
+  router.patch('/qr-attendance-sessions/:id/close', authGuard(jwtSecret, ['ADMIN', 'HR']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const session = db.qrAttendanceSessions.find((item) => item.id === ensurePositiveInteger(req.params.id, 'id'));
+    assert(session, 404, 'QR attendance session not found.');
+    session.status = 'CLOSED';
+    appendAudit(db, user, 'QR_ATTENDANCE_SESSION', session.id, 'CLOSE', `Closed QR attendance session ${session.id}`, session);
+    await store.save();
+    res.json(session);
+  });
+
+  router.post('/qr-attendance-sessions/scan', authGuard(jwtSecret, ['EMPLOYEE', 'ADMIN', 'HR', 'MANAGER']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const rawToken = optionalString(req.body.token) || optionalString(req.body.qrText);
+    assert(rawToken, 400, 'token is required.');
+    let token = rawToken.trim();
+    if (token.startsWith('{')) {
+      try {
+        const parsed = JSON.parse(token) as { token?: string };
+        token = optionalString(parsed.token) || token;
+      } catch {
+        // ignore parse failure, use raw token
+      }
+    }
+    token = token.toUpperCase();
+    const now = new Date();
+    const nowIso = now.toISOString();
+    const session = db.qrAttendanceSessions.find((item) => item.token === token);
+    assert(session, 404, 'QR attendance session not found.');
+    syncQrSessionStatus(session, nowIso);
+    assert(session.status === 'ACTIVE', 409, 'QR attendance session is no longer active.');
+    assert(user.employeeId, 400, 'Current account is not linked to an employee profile.');
+
+    const attendance = upsertAttendanceByMode(db, user.employeeId, session.workDate, timeFromTimestamp(nowIso), session.mode, 'QR_CODE');
+    appendAudit(db, user, 'ATTENDANCE', attendance.id, session.mode === 'CHECK_IN' ? 'QR_CHECK_IN' : 'QR_CHECK_OUT', `QR ${session.mode === 'CHECK_IN' ? 'check-in' : 'check-out'} for employee ${user.employeeId}`, { sessionId: session.id, token: session.token, workDate: session.workDate, time: timeFromTimestamp(nowIso) });
+    await store.save();
+    res.json({ attendance, session });
+  });
+
   router.get('/attendances', authGuard(jwtSecret), (req, res) => {
     const db = store.get();
     const employeeIds = getAccessibleEmployeeIds(db, requireUser(req));
@@ -131,20 +261,7 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     const checkIn = requiredTime(req.body.checkIn, 'checkIn');
     assert(getAccessibleEmployeeIds(db, user).includes(employeeId), 403, 'You cannot check in for this employee.');
 
-    let attendance = db.attendances.find((item) => item.employeeId === employeeId && item.workDate === normalizedWorkDate);
-    if (!attendance) {
-      attendance = { id: nextId(db.attendances), employeeId, workDate: normalizedWorkDate, checkIn, checkOut: null, source: 'SELF_SERVICE', status: buildAttendanceStatus(db, employeeId, normalizedWorkDate, checkIn, null) };
-      db.attendances.push(attendance);
-    } else {
-      assert(!attendance.checkIn, 409, 'Attendance already has a check-in. Use manager/HR manual update if correction is required.');
-      if (attendance.checkOut) {
-        assert(timeToMinutes(checkIn) <= timeToMinutes(attendance.checkOut), 400, 'checkIn must not be after the recorded checkOut.');
-      }
-      attendance.checkIn = checkIn;
-      attendance.source = 'SELF_SERVICE';
-      attendance.status = buildAttendanceStatus(db, employeeId, normalizedWorkDate, attendance.checkIn, attendance.checkOut);
-    }
-
+    const attendance = upsertAttendanceByMode(db, employeeId, normalizedWorkDate, checkIn, 'CHECK_IN', 'SELF_SERVICE');
     appendAudit(db, user, 'ATTENDANCE', attendance.id, 'CHECK_IN', `Check-in for employee ${employeeId} on ${normalizedWorkDate}`, { employeeId, workDate: normalizedWorkDate, checkIn });
     await store.save();
     res.json(attendance);
@@ -157,14 +274,8 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     const normalizedWorkDate = requiredDate(req.body.workDate, 'workDate');
     const checkOut = requiredTime(req.body.checkOut, 'checkOut');
     assert(getAccessibleEmployeeIds(db, user).includes(employeeId), 403, 'You cannot check out for this employee.');
-    const attendance = db.attendances.find((item) => item.employeeId === employeeId && item.workDate === normalizedWorkDate);
-    assert(attendance, 404, 'No attendance found for this employee and workDate.');
-    assert(attendance.checkIn, 409, 'You need to check in before checking out.');
-    assert(!attendance.checkOut, 409, 'Attendance already has a check-out. Use manager/HR manual update if correction is required.');
-    assert(timeToMinutes(attendance.checkIn) <= timeToMinutes(checkOut), 400, 'checkOut must not be before checkIn.');
-    attendance.checkOut = checkOut;
-    attendance.source = 'SELF_SERVICE';
-    attendance.status = buildAttendanceStatus(db, employeeId, normalizedWorkDate, attendance.checkIn, attendance.checkOut);
+
+    const attendance = upsertAttendanceByMode(db, employeeId, normalizedWorkDate, checkOut, 'CHECK_OUT', 'SELF_SERVICE');
     appendAudit(db, user, 'ATTENDANCE', attendance.id, 'CHECK_OUT', `Check-out for employee ${employeeId} on ${normalizedWorkDate}`, { employeeId, workDate: normalizedWorkDate, checkOut });
     await store.save();
     res.json(attendance);

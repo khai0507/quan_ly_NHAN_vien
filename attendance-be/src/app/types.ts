@@ -19,8 +19,14 @@ export type EmployeeStatus = (typeof employeeStatuses)[number];
 export const attendanceStatuses = ['ON_TIME', 'LATE', 'INCOMPLETE'] as const;
 export type AttendanceStatus = (typeof attendanceStatuses)[number];
 
-export const attendanceSources = ['MANUAL', 'SELF_SERVICE', 'CAMERA_AI'] as const;
+export const attendanceSources = ['MANUAL', 'SELF_SERVICE', 'CAMERA_AI', 'QR_CODE'] as const;
 export type AttendanceSource = (typeof attendanceSources)[number];
+
+export const qrAttendanceSessionStatuses = ['ACTIVE', 'EXPIRED', 'CLOSED'] as const;
+export type QrAttendanceSessionStatus = (typeof qrAttendanceSessionStatuses)[number];
+
+export const qrAttendanceSessionModes = ['CHECK_IN', 'CHECK_OUT'] as const;
+export type QrAttendanceSessionMode = (typeof qrAttendanceSessionModes)[number];
 
 export const faceEventTypes = ['CHECK_IN', 'CHECK_OUT', 'REJECTED'] as const;
 export type FaceEventType = (typeof faceEventTypes)[number];
@@ -172,6 +178,20 @@ export type AttendanceDevice = {
   note: string;
 };
 
+export type QrAttendanceSession = {
+  id: number;
+  token: string;
+  title: string;
+  workDate: string;
+  shiftId: number | null;
+  mode: QrAttendanceSessionMode;
+  status: QrAttendanceSessionStatus;
+  expiresAt: string;
+  createdAt: string;
+  createdBy: string;
+  note: string;
+};
+
 export type Database = {
   users: User[];
   departments: Department[];
@@ -185,6 +205,7 @@ export type Database = {
   passwordResetSessions: PasswordResetSession[];
   notifications: Notification[];
   attendanceDevices: AttendanceDevice[];
+  qrAttendanceSessions: QrAttendanceSession[];
 };
 
 export type AuthUser = {

@@ -69,7 +69,8 @@ export const seedDatabase: Database = {
     { id: 1, code: 'CAM-IT-01', name: 'Camera IT Entrance', location: 'IT Floor', type: 'CAMERA', status: 'ACTIVE', lastSyncAt: '2026-04-03T01:00:00.000Z', note: 'Mock face device for FE team' },
     { id: 2, code: 'CAM-IT-02', name: 'Camera Backend Corner', location: 'Backend Corner', type: 'CAMERA', status: 'ACTIVE', lastSyncAt: '2026-04-03T11:11:00.000Z', note: 'Mock face device for BE team' },
     { id: 3, code: 'KIOSK-OPS-01', name: 'Ops Kiosk', location: 'Operations Gate', type: 'KIOSK', status: 'INACTIVE', lastSyncAt: null, note: 'Offline for maintenance' }
-  ]
+  ],
+  qrAttendanceSessions: []
 };
 
 export function cloneSeedDatabase(): Database {
