@@ -155,6 +155,16 @@ export type PasswordResetSession = {
   status: PasswordResetStatus;
 };
 
+export type RefreshSession = {
+  id: number;
+  userId: number;
+  tokenHash: string;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+};
+
 export type Notification = {
   id: number;
   title: string;
@@ -203,6 +213,7 @@ export type Database = {
   auditLogs: AuditLog[];
   faceEvents: FaceEvent[];
   passwordResetSessions: PasswordResetSession[];
+  refreshSessions: RefreshSession[];
   notifications: Notification[];
   attendanceDevices: AttendanceDevice[];
   qrAttendanceSessions: QrAttendanceSession[];

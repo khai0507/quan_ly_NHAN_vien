@@ -222,6 +222,7 @@ function normalizeDatabaseShape(raw: Database): Database {
     auditLogs,
     faceEvents: ensureArray(raw.faceEvents),
     passwordResetSessions: ensureArray(raw.passwordResetSessions),
+    refreshSessions: ensureArray(raw.refreshSessions),
     notifications,
     attendanceDevices: ensureArray(raw.attendanceDevices),
     qrAttendanceSessions: ensureArray(raw.qrAttendanceSessions)

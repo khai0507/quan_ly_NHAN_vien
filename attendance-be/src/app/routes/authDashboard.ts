@@ -2,7 +2,8 @@ import { randomBytes, randomInt } from 'node:crypto';
 
 import { Router } from 'express';
 
-import { authGuard, requireUser, signToken } from '../auth';
+import { authGuard, requireUser } from '../auth';
+import { loginWithRefreshToken, logoutRefreshSession, refreshAccessToken } from '../authService';
 import { assert } from '../errors';
 import { appendAudit, buildDashboard, maskDeliveryTarget, nextId } from '../logic';
 import { isMailEnabled, sendOtpEmail } from '../mailer';
@@ -27,21 +28,21 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
   router.post('/auth/login', async (req, res) => {
     const username = requiredString(req.body.username, 'username').toLowerCase();
     const password = requiredString(req.body.password, 'password');
-    const db = store.get();
-    const user = db.users.find((item) => item.username === username && item.password === password);
+    const response = await loginWithRefreshToken(store, username, password, jwtSecret);
 
-    assert(user, 401, 'Invalid username or password.');
-    assert(user.status === 'ACTIVE', 403, 'Account is inactive.');
+    res.json(response);
+  });
 
-    const responseUser = { userId: user.id, username: user.username, role: user.role, fullName: user.fullName, employeeId: user.employeeId };
-    appendAudit(db, responseUser, 'AUTH', user.id, 'LOGIN', `User ${user.username} logged in`, { username: user.username });
-    await store.save();
+  router.post('/auth/refresh', async (req, res) => {
+    const refreshToken = requiredString(req.body.refreshToken, 'refreshToken');
+    const response = await refreshAccessToken(store, refreshToken, jwtSecret);
+    res.json(response);
+  });
 
-    res.json({
-      token: signToken(user, jwtSecret),
-      user: responseUser,
-      demoAccounts: db.users.map((item) => ({ username: item.username, role: item.role, password: item.password, status: item.status }))
-    });
+  router.post('/auth/logout', async (req, res) => {
+    const refreshToken = requiredString(req.body.refreshToken, 'refreshToken');
+    await logoutRefreshSession(store, refreshToken, jwtSecret, null);
+    res.json({ success: true });
   });
 
   router.post('/auth/forgot-password', async (req, res) => {
@@ -163,8 +164,15 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
     assert(user, 404, 'User not found for reset session.');
 
     user.password = newPassword;
+    const revokedAt = new Date().toISOString();
+    for (const refreshSession of db.refreshSessions) {
+      if (refreshSession.userId === user.id && !refreshSession.revokedAt) {
+        refreshSession.revokedAt = revokedAt;
+        refreshSession.lastUsedAt = revokedAt;
+      }
+    }
     session.status = 'COMPLETED';
-    session.completedAt = new Date().toISOString();
+    session.completedAt = revokedAt;
     session.resetToken = null;
     appendAudit(db, null, 'AUTH', user.id, 'PASSWORD_RESET_COMPLETED', `Password reset completed for ${user.username}`, { sessionId: session.id, username: user.username });
     await store.save();

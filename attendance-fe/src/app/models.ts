@@ -258,8 +258,26 @@ export type DemoAccount = {
   status?: AccountStatus;
 };
 
+export type AuthSessionInfo = {
+  id: number;
+  userId: number;
+  createdAt: string;
+  expiresAt: string;
+  revokedAt: string | null;
+  lastUsedAt: string | null;
+};
+
 export type LoginResponse = {
-  token: string;
+  accessToken: string;
+  refreshToken: string;
   user: CurrentUser;
+  refreshSession: AuthSessionInfo;
   demoAccounts: DemoAccount[];
+};
+
+export type RefreshTokenResponse = {
+  accessToken: string;
+  refreshToken: string;
+  user: CurrentUser;
+  refreshSession: AuthSessionInfo;
 };

@@ -2,6 +2,7 @@ import { CommonModule } from '@angular/common';
 import { HttpClient, HttpHeaders } from '@angular/common/http';
 import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { firstValueFrom } from 'rxjs';
 import QRCode from 'qrcode';
 
 import {
@@ -18,6 +19,7 @@ import {
   LeaveRequest,
   LoginResponse,
   MonthlyAttendanceResponse,
+  RefreshTokenResponse,
   Notification,
   ProfileResponse,
   QrAttendanceSession,
@@ -45,8 +47,10 @@ export class App {
   private readonly http = inject(HttpClient);
   private readonly toastTimers = new Map<number, ReturnType<typeof setTimeout>>();
   private readonly apiBase = 'http://localhost:3000/api';
+  private refreshInFlight: Promise<boolean> | null = null;
 
-  protected readonly token = signal(localStorage.getItem('attendance_token') ?? '');
+  protected readonly token = signal(localStorage.getItem('attendance_access_token') ?? localStorage.getItem('attendance_token') ?? '');
+  protected readonly refreshToken = signal(localStorage.getItem('attendance_refresh_token') ?? '');
   protected readonly currentUser = signal<CurrentUser | null>(this.readJson('attendance_user'));
   protected readonly activeTab = signal<TabKey>('dashboard');
   protected readonly errorMessage = signal('');
@@ -167,7 +171,13 @@ export class App {
   constructor() {
     this.clearQrSessionForm();
     this.ensureActiveTabAllowed();
-    if (this.token()) this.loadAll();
+    if (this.token()) {
+      this.loadAll();
+      return;
+    }
+    if (this.refreshToken()) {
+      this.restoreSession();
+    }
   }
 
   protected openForgotPassword() {
@@ -192,12 +202,7 @@ export class App {
     this.http.post<LoginResponse>(`${this.apiBase}/auth/login`, this.loginForm).subscribe({
       next: (response) => {
         this.authScreen.set('login');
-        this.token.set(response.token);
-        this.currentUser.set(response.user);
-        this.demoAccounts.set(response.demoAccounts ?? []);
-        localStorage.setItem('attendance_token', response.token);
-        localStorage.setItem('attendance_user', JSON.stringify(response.user));
-        localStorage.setItem('attendance_demo_accounts', JSON.stringify(response.demoAccounts ?? []));
+        this.applyAuthSession(response, response.demoAccounts ?? []);
         this.showSuccess('Đăng nhập thành công.');
         this.loading.set(false);
         this.ensureActiveTabAllowed();
@@ -211,12 +216,16 @@ export class App {
   }
 
   protected logout() {
-    this.token.set('');
-    this.currentUser.set(null);
+    const refreshToken = this.refreshToken();
+    if (refreshToken) {
+      this.http.post(`${this.apiBase}/auth/logout`, { refreshToken }, { headers: this.authHeaders() }).subscribe({
+        next: () => undefined,
+        error: () => undefined
+      });
+    }
+    this.clearAuthSession();
     this.activeTab.set('dashboard');
     this.closeAllModals();
-    localStorage.removeItem('attendance_token');
-    localStorage.removeItem('attendance_user');
     this.resetCollections();
     this.clearMessages();
   }
@@ -678,6 +687,69 @@ export class App {
         ];
   }
 
+  private async restoreSession() {
+    const refreshed = await this.tryRefreshAccessToken(false);
+    if (refreshed) {
+      this.showSuccess('Đã khôi phục phiên đăng nhập.');
+      this.ensureActiveTabAllowed();
+      this.loadAll();
+      return;
+    }
+    this.clearAuthSession();
+  }
+
+  private applyAuthSession(response: LoginResponse | RefreshTokenResponse, demoAccounts: DemoAccount[] = this.demoAccounts()) {
+    this.token.set(response.accessToken);
+    this.refreshToken.set(response.refreshToken);
+    this.currentUser.set(response.user);
+    this.demoAccounts.set(demoAccounts);
+    localStorage.setItem('attendance_access_token', response.accessToken);
+    localStorage.setItem('attendance_refresh_token', response.refreshToken);
+    localStorage.setItem('attendance_token', response.accessToken);
+    localStorage.setItem('attendance_user', JSON.stringify(response.user));
+    localStorage.setItem('attendance_demo_accounts', JSON.stringify(demoAccounts));
+  }
+
+  private clearAuthSession() {
+    this.token.set('');
+    this.refreshToken.set('');
+    this.currentUser.set(null);
+    localStorage.removeItem('attendance_access_token');
+    localStorage.removeItem('attendance_refresh_token');
+    localStorage.removeItem('attendance_token');
+    localStorage.removeItem('attendance_user');
+  }
+
+  private async tryRefreshAccessToken(showError = true): Promise<boolean> {
+    if (this.refreshInFlight) {
+      return this.refreshInFlight;
+    }
+    if (!this.refreshToken()) {
+      return false;
+    }
+
+    this.refreshInFlight = firstValueFrom(
+      this.http.post<RefreshTokenResponse>(`${this.apiBase}/auth/refresh`, { refreshToken: this.refreshToken() })
+    )
+      .then((response) => {
+        this.applyAuthSession(response);
+        return true;
+      })
+      .catch((error) => {
+        if (showError) {
+          this.showError(this.resolveErrorMessage(error, 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.'));
+        }
+        this.clearAuthSession();
+        this.resetCollections();
+        return false;
+      })
+      .finally(() => {
+        this.refreshInFlight = null;
+      });
+
+    return this.refreshInFlight;
+  }
+
   private validateEmployeeForm() {
     const errors: Record<string, string> = {};
     const code = this.employeeForm.code.trim();
@@ -890,12 +962,48 @@ export class App {
     this.activeQrImage.set(await QRCode.toDataURL(payload, { width: 280, margin: 1 }));
   }
 
-  private get<T>(path: string, onSuccess: (data: T) => void, showError = true) { this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: onSuccess, error: (error) => { if (showError) this.showError(this.resolveErrorMessage(error, 'Tải dữ liệu thất bại.')); } }); }
-  private post<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.post<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Thao tác thất bại.')) }); }
-  private put<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.put<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Cập nhật thất bại.')) }); }
-  private patch<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) { this.clearMessages(); this.http.patch<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Cập nhật thất bại.')) }); }
-  private delete<T = unknown>(path: string, onSuccess: (response: T) => void) { this.clearMessages(); this.http.delete<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }).subscribe({ next: (response) => onSuccess(response), error: (error) => this.showError(this.resolveErrorMessage(error, 'Xóa thất bại.')) }); }
-  private authHeaders() { return new HttpHeaders({ Authorization: `Bearer ${this.token()}` }); }
+  private get<T>(path: string, onSuccess: (data: T) => void, showError = true) {
+    this.requestWithAutoRefresh<T>(() => this.http.get<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }), onSuccess, showError ? 'Tải dữ liệu thất bại.' : null);
+  }
+  private post<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) {
+    this.clearMessages();
+    this.requestWithAutoRefresh<T>(() => this.http.post<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }), onSuccess, 'Thao tác thất bại.');
+  }
+  private put<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) {
+    this.clearMessages();
+    this.requestWithAutoRefresh<T>(() => this.http.put<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }), onSuccess, 'Cập nhật thất bại.');
+  }
+  private patch<T = unknown>(path: string, body: unknown, onSuccess: (response: T) => void) {
+    this.clearMessages();
+    this.requestWithAutoRefresh<T>(() => this.http.patch<T>(`${this.apiBase}${path}`, body, { headers: this.authHeaders() }), onSuccess, 'Cập nhật thất bại.');
+  }
+  private delete<T = unknown>(path: string, onSuccess: (response: T) => void) {
+    this.clearMessages();
+    this.requestWithAutoRefresh<T>(() => this.http.delete<T>(`${this.apiBase}${path}`, { headers: this.authHeaders() }), onSuccess, 'Xóa thất bại.');
+  }
+  private requestWithAutoRefresh<T>(requestFactory: () => import('rxjs').Observable<T>, onSuccess: (response: T) => void, fallbackMessage: string | null, allowRetry = true) {
+    requestFactory().subscribe({
+      next: onSuccess,
+      error: async (error) => {
+        if (allowRetry && this.isUnauthorizedError(error) && this.refreshToken()) {
+          const refreshed = await this.tryRefreshAccessToken(false);
+          if (refreshed) {
+            this.requestWithAutoRefresh(requestFactory, onSuccess, fallbackMessage, false);
+            return;
+          }
+        }
+        if (fallbackMessage) {
+          this.showError(this.resolveErrorMessage(error, fallbackMessage));
+        }
+      }
+    });
+  }
+  private authHeaders() {
+    return this.token() ? new HttpHeaders({ Authorization: `Bearer ${this.token()}` }) : new HttpHeaders();
+  }
+  private isUnauthorizedError(error: unknown) {
+    return typeof error === 'object' && error !== null && 'status' in error && (error as { status?: number }).status === 401;
+  }
   private resolveErrorMessage(error: unknown, fallback: string) {
     const message = typeof error === 'object' && error !== null && 'error' in error
       ? (error as { error?: { message?: string } }).error?.message

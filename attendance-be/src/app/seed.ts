@@ -61,6 +61,7 @@ export const seedDatabase: Database = {
     { id: 3, employeeId: 4, attendanceId: 6, deviceCode: 'CAM-IT-02', deviceLocation: 'Backend Corner', capturedAt: '2026-04-03T11:11:00.000Z', eventType: 'CHECK_OUT', recognitionStatus: 'MATCHED', confidence: 0.95, matchedLabel: 'Tran Thi B', processingMs: 380, note: 'Late exit captured by camera' }
   ],
   passwordResetSessions: [],
+  refreshSessions: [],
   notifications: [
     { id: 1, title: 'Chốt công tháng 4', message: 'HR sẽ chốt công vào ngày 30/04, vui lòng hoàn tất đơn và giải trình trước 17:00.', scope: 'GLOBAL', departmentId: null, employeeId: null, createdBy: 'hr', createdAt: '2026-04-03T08:00:00.000Z', isReadByEmployeeIds: [3] },
     { id: 2, title: 'Demo khách hàng', message: 'Team Frontend chuẩn bị demo vào 15:00 tại phòng họp tầng 6.', scope: 'DEPARTMENT', departmentId: 4, employeeId: null, createdBy: 'manager', createdAt: '2026-04-03T05:00:00.000Z', isReadByEmployeeIds: [] }
