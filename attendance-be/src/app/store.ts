@@ -195,6 +195,11 @@ function ensureNumberArray(value: unknown): number[] {
 }
 
 function normalizeDatabaseShape(raw: Database): Database {
+  const users = ensureArray<Database['users'][number]>(raw.users).map((user) => ({
+    ...user,
+    status: user.status ?? 'ACTIVE'
+  }));
+
   const notifications = ensureArray<Database['notifications'][number]>(raw.notifications).map((notification) => ({
     ...notification,
     isReadByEmployeeIds: ensureNumberArray(notification.isReadByEmployeeIds)
@@ -207,7 +212,7 @@ function normalizeDatabaseShape(raw: Database): Database {
 
   return {
     ...raw,
-    users: ensureArray(raw.users),
+    users,
     departments: ensureArray(raw.departments),
     employees: ensureArray(raw.employees),
     shifts: ensureArray(raw.shifts),
