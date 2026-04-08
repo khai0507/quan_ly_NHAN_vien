@@ -149,20 +149,62 @@ function runPowerShell(args: string[]): string {
   });
 }
 
+function tryParseJson<T>(value: unknown): T | unknown {
+  if (typeof value !== 'string') {
+    return value;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed || !['[', '{', '"'].includes(trimmed[0]!)) {
+    return value;
+  }
+
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    return value;
+  }
+}
+
 function ensureArray<T>(value: unknown): T[] {
-  if (Array.isArray(value)) {
-    return value as T[];
+  const parsedValue = tryParseJson<T[]>(value);
+  if (Array.isArray(parsedValue)) {
+    return parsedValue as T[];
   }
-  if (value === null || value === undefined) {
+  if (parsedValue === null || parsedValue === undefined) {
     return [];
   }
-  if (typeof value === 'object' && Object.keys(value as Record<string, unknown>).length === 0) {
+  if (typeof parsedValue === 'object' && Object.keys(parsedValue as Record<string, unknown>).length === 0) {
     return [];
   }
-  return [value as T];
+  return [parsedValue as T];
+}
+
+function ensureObject(value: unknown): Record<string, unknown> {
+  const parsedValue = tryParseJson<Record<string, unknown>>(value);
+  if (typeof parsedValue === 'object' && parsedValue !== null && !Array.isArray(parsedValue)) {
+    return parsedValue as Record<string, unknown>;
+  }
+  return {};
+}
+
+function ensureNumberArray(value: unknown): number[] {
+  return ensureArray<number | string>(value)
+    .map((item) => Number(item))
+    .filter((item) => Number.isFinite(item));
 }
 
 function normalizeDatabaseShape(raw: Database): Database {
+  const notifications = ensureArray<Database['notifications'][number]>(raw.notifications).map((notification) => ({
+    ...notification,
+    isReadByEmployeeIds: ensureNumberArray(notification.isReadByEmployeeIds)
+  }));
+
+  const auditLogs = ensureArray<Database['auditLogs'][number]>(raw.auditLogs).map((log) => ({
+    ...log,
+    metadata: ensureObject(log.metadata)
+  }));
+
   return {
     ...raw,
     users: ensureArray(raw.users),
@@ -172,10 +214,10 @@ function normalizeDatabaseShape(raw: Database): Database {
     schedules: ensureArray(raw.schedules),
     attendances: ensureArray(raw.attendances),
     requests: ensureArray(raw.requests),
-    auditLogs: ensureArray(raw.auditLogs),
+    auditLogs,
     faceEvents: ensureArray(raw.faceEvents),
     passwordResetSessions: ensureArray(raw.passwordResetSessions),
-    notifications: ensureArray(raw.notifications),
+    notifications,
     attendanceDevices: ensureArray(raw.attendanceDevices),
     qrAttendanceSessions: ensureArray(raw.qrAttendanceSessions)
   };

@@ -75,11 +75,31 @@ export function createAdminRouter(store: AppStore, jwtSecret: string) {
     const db = store.get();
     const notification = db.notifications.find((item) => item.id === Number(req.params.id));
     assert(notification, 404, 'Notification not found.');
+    const visibleToUser = notification.scope === 'GLOBAL'
+      || (notification.scope === 'EMPLOYEE' && user.employeeId === notification.employeeId)
+      || (notification.scope === 'DEPARTMENT' && db.employees.find((item) => item.id === user.employeeId)?.departmentId === notification.departmentId);
+    assert(visibleToUser, 403, 'You cannot access this notification.');
     if (user.employeeId && !notification.isReadByEmployeeIds.includes(user.employeeId)) {
       notification.isReadByEmployeeIds.push(user.employeeId);
       await store.save();
     }
     res.json(notification);
+  });
+
+  router.delete('/notifications/:id', authGuard(jwtSecret, ['ADMIN', 'HR', 'MANAGER']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const notification = db.notifications.find((item) => item.id === Number(req.params.id));
+    assert(notification, 404, 'Notification not found.');
+
+    if (user.role === 'MANAGER') {
+      assert(notification.createdBy === user.username, 403, 'Manager can only delete notifications created by themselves.');
+    }
+
+    db.notifications = db.notifications.filter((item) => item.id !== notification.id);
+    appendAudit(db, user, 'NOTIFICATION', notification.id, 'DELETE', `Deleted notification ${notification.title}`, notification);
+    await store.save();
+    res.json({ success: true });
   });
 
   router.get('/attendance-devices', authGuard(jwtSecret), (_req, res) => {
@@ -110,6 +130,17 @@ export function createAdminRouter(store: AppStore, jwtSecret: string) {
     appendAudit(db, user, 'ATTENDANCE_DEVICE', device.id, 'UPDATE', `Updated attendance device ${device.code}`, { before, after: device });
     await store.save();
     res.json(device);
+  });
+
+  router.delete('/attendance-devices/:id', authGuard(jwtSecret, ['ADMIN', 'HR']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const device = db.attendanceDevices.find((item) => item.id === Number(req.params.id));
+    assert(device, 404, 'Attendance device not found.');
+    db.attendanceDevices = db.attendanceDevices.filter((item) => item.id !== device.id);
+    appendAudit(db, user, 'ATTENDANCE_DEVICE', device.id, 'DELETE', `Deleted attendance device ${device.code}`, device);
+    await store.save();
+    res.json({ success: true });
   });
 
   router.post('/reset-seed', authGuard(jwtSecret, ['ADMIN', 'HR']), async (req, res) => {

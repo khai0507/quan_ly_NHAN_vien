@@ -485,7 +485,7 @@
                 <span class="badge muted">Chưa đọc: {{ myUnreadNotificationCount() }}</span>
               </div>
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Tiêu đề</th><th>Scope</th><th>Người tạo</th><th>Ngày tạo</th><th></th></tr></thead><tbody>@for (item of notifications(); track item.id) { <tr><td>{{ item.title }}<br /><small>{{ item.message }}</small></td><td><span class="badge muted">{{ item.scope }}</span></td><td>{{ item.createdBy }}</td><td>{{ item.createdAt | date: 'short' }}</td><td><button type="button" class="small ghost" (click)="markNotificationRead(item.id)">Đánh dấu đã đọc</button></td></tr> }</tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Tiêu đề</th><th>Scope</th><th>Người tạo</th><th>Ngày tạo</th><th></th></tr></thead><tbody>@for (item of notifications(); track item.id) { <tr><td>{{ item.title }}<br /><small>{{ item.message }}</small></td><td><span class="badge muted">{{ item.scope }}</span></td><td>{{ item.createdBy }}</td><td>{{ item.createdAt | date: 'short' }}</td><td><div class="row-actions">@if (canMarkNotificationRead(item)) { <button type="button" class="small ghost" (click)="markNotificationRead(item.id)">Đánh dấu đã đọc</button> } @if (isNotificationRead(item)) { <span class="hint inline">Đã đọc</span> } @if (canDeleteNotification(item)) { <button type="button" class="small ghost" (click)="deleteNotification(item.id)">Xóa</button> }</div></td></tr> }</tbody></table></div>
           </section>
         }
 
@@ -535,9 +535,11 @@
                 <h2>Thiết bị chấm công / face device mock</h2>
                 <p>Quản trị thiết bị chấm công, camera và trạng thái đồng bộ từ popup.</p>
               </div>
+              @if (canManageDevices()) {
               <button type="button" (click)="openCreateModal('device')">Thêm thiết bị</button>
+            }
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th>Vị trí</th><th>Trạng thái</th><th>Sync cuối</th><th></th></tr></thead><tbody>@for (item of attendanceDevices(); track item.id) { <tr><td>{{ item.code }}</td><td>{{ item.name }}</td><td>{{ item.type }}</td><td>{{ item.location }}</td><td><span class="badge">{{ item.status }}</span></td><td>{{ item.lastSyncAt ? (item.lastSyncAt | date: 'short') : '-' }}</td><td><button type="button" class="small" (click)="openEditDevice(item)">Sửa</button></td></tr> }</tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th>Vị trí</th><th>Trạng thái</th><th>Sync cuối</th><th></th></tr></thead><tbody>@for (item of attendanceDevices(); track item.id) { <tr><td>{{ item.code }}</td><td>{{ item.name }}</td><td>{{ item.type }}</td><td>{{ item.location }}</td><td><span class="badge">{{ item.status }}</span></td><td>{{ item.lastSyncAt ? (item.lastSyncAt | date: 'short') : '-' }}</td><td><div class="row-actions">@if (canManageDevices()) { <button type="button" class="small" (click)="openEditDevice(item)">Sửa</button><button type="button" class="small ghost" (click)="deleteDevice(item.id)">Xóa</button> } @else { <span class="hint inline">Chỉ xem</span> }</div></td></tr> }</tbody></table></div>
           </section>
         }
 

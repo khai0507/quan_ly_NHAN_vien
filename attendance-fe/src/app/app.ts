@@ -427,6 +427,7 @@ export class App {
     });
   }
   protected markNotificationRead(id: number) { this.patch(`/notifications/${id}/read`, {}, () => { this.showSuccess('Đã đánh dấu thông báo đã đọc.'); this.loadNotifications(); }); }
+  protected deleteNotification(id: number) { this.delete(`/notifications/${id}`, () => { this.showSuccess('Đã xóa thông báo.'); this.loadNotifications(); this.loadDashboard(); this.loadAuditLogs(); }); }
 
   protected saveDevice() {
     const done = () => {
@@ -438,6 +439,7 @@ export class App {
     if (this.editingDeviceId()) this.put(`/attendance-devices/${this.editingDeviceId()}`, this.deviceForm, done); else this.post('/attendance-devices', this.deviceForm, done);
   }
   protected editDevice(device: AttendanceDevice) { this.editingDeviceId.set(device.id); this.deviceForm.code = device.code; this.deviceForm.name = device.name; this.deviceForm.location = device.location; this.deviceForm.type = device.type; this.deviceForm.status = device.status; this.deviceForm.lastSyncAt = this.toDateTimeLocal(device.lastSyncAt); this.deviceForm.note = device.note; }
+  protected deleteDevice(id: number) { this.delete(`/attendance-devices/${id}`, () => { this.showSuccess('Đã xóa thiết bị.'); this.loadDevices(); this.loadDashboard(); this.loadAuditLogs(); }); }
   protected clearDeviceForm() { this.editingDeviceId.set(null); this.deviceForm.code = ''; this.deviceForm.name = ''; this.deviceForm.location = ''; this.deviceForm.type = 'CAMERA'; this.deviceForm.status = 'ACTIVE'; this.deviceForm.lastSyncAt = ''; this.deviceForm.note = ''; }
 
   protected createQrAttendanceSession() {
@@ -608,6 +610,21 @@ export class App {
   protected modalTitle(type: 'create' | 'edit', entity: string) { return type === 'edit' ? `Cập nhật ${entity}` : `Tạo mới ${entity}`; }
   protected canManageDepartments() { return this.currentUser()?.role === 'ADMIN' || this.currentUser()?.role === 'HR'; }
   protected canCreateNotification() { return this.currentUser()?.role === 'ADMIN' || this.currentUser()?.role === 'HR' || this.currentUser()?.role === 'MANAGER'; }
+  protected isNotificationRead(item: Notification) {
+    const employeeId = this.currentUser()?.employeeId;
+    return employeeId ? item.isReadByEmployeeIds.includes(employeeId) : false;
+  }
+  protected canMarkNotificationRead(item: Notification) {
+    return !!this.currentUser()?.employeeId && !this.isNotificationRead(item);
+  }
+  protected canDeleteNotification(item: Notification) {
+    const role = this.currentUser()?.role;
+    if (role === 'ADMIN' || role === 'HR') return true;
+    return role === 'MANAGER' && item.createdBy === this.currentUser()?.username;
+  }
+  protected canManageDevices() {
+    return this.currentUser()?.role === 'ADMIN' || this.currentUser()?.role === 'HR';
+  }
   protected canEditRequest(request: LeaveRequest) {
     const role = this.currentUser()?.role;
     const currentEmployeeId = this.currentUser()?.employeeId;
