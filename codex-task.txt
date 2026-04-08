@@ -1,0 +1,45 @@
+B?n ðang ? project attendance-management-system. H?y tr?c ti?p s?a code trong repo này ð? hoàn thành Level 2 theo HÝ?NG S?CH VÀ CH? SQL SERVER, b? hoàn toàn MySQL.
+
+Yêu c?u b?t bu?c:
+1) SQL Server th?t:
+- persistence/config/docs dùng SQL Server
+- có .env.example ho?c config m?u cho SQL Server
+- có schema/init/seed script cho SQL Server
+- backend có th? ch?y v?i SQL Server khi user c?u h?nh ðúng
+- lo?i b? m?i tài li?u/c?u h?nh/tham chi?u MySQL n?u c?n
+
+2) Báo cáo:
+- báo cáo ch?m công tháng t?t hõn
+- t?ng h?p theo nhân viên/ph?ng ban n?u h?p l?
+- có UI và API
+- export CSV n?u k?p, nhýng core quan tr?ng hõn
+
+3) Quên m?t kh?u / OTP mock:
+- có API + UI t?i thi?u
+- không c?n email th?t, nhýng flow demo ph?i h?p l?
+
+4) Audit log t?t hõn:
+- log metadata t?t hõn
+- UI xem log r? hõn
+
+5) Mock camera/AI ch?m công t?t hõn:
+- mô ph?ng check-in/check-out r? hõn
+- face event mock h?p l?
+- có UI demo
+
+6) README + c?u h?nh ch?y:
+- hý?ng d?n cài/ch?y v?i SQL Server
+- nêu bi?n môi trý?ng c?n ði?n
+- tài kho?n test
+- bý?c seed/init DB
+
+Ràng bu?c:
+- Không dùng MySQL.
+- Không ð?i stack kh?i Angular + Node backend.
+- Ýu tiên code ch?y ðý?c/demo ðý?c.
+- Build/smoke test l?i FE + BE n?u có th?.
+
+Yêu c?u làm vi?c:
+- T? khám phá codebase, ch?nh s?a tr?c ti?p.
+- Sau khi s?a xong, ch?y build/smoke test phù h?p n?u có th?.
+- Cu?i cùng tr? v?: (a) summary thay ð?i, (b) file chính ð? s?a/thêm, (c) l?nh ch?y, (d) env SQL Server c?n thi?t, (e) ph?n ð? xong/chýa xong.

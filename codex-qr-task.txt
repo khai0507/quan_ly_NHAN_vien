@@ -1,0 +1,21 @@
+Implement the QR attendance feature end-to-end in this project.
+Project root: C:\Users\luuqu\Documents\attendance-management-system
+Backend folder: attendance-be
+Frontend folder: attendance-fe
+
+Requirements:
+1) Admin/HR can create a QR attendance session/token for a day / shift / check-in or check-out point.
+2) Employee has a QR attendance tab/screen.
+3) Employee uses the QR token/scan flow.
+4) System identifies the logged-in employee, uses current time, records attendance through the current attendance system.
+5) Store source as QR attendance, e.g. QR_CODE.
+
+Guidance:
+- Demo-friendly but solid is acceptable: token-based QR generation + token input / scanner-ready UX.
+- If real browser scanning is too much, still provide a professional QR flow using generated QR content/token and employee submit flow.
+- Integrate with role-based visibility.
+- Update backend models/types/routes/logic/data/schema as needed.
+- Update frontend UI/labels/styles as needed.
+- Build backend and frontend, fix errors, and test the key flow if possible.
+- Do not stop at a plan; actually edit files and complete the feature.
+- At the end, print a concise summary with: implemented items, files changed, build/test status, demo limitations.

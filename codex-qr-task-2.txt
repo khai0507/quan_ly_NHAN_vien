@@ -1,0 +1,14 @@
+You must actually implement and save the QR attendance feature now. The prior pass did not land the feature.
+
+Work in: C:\Users\luuqu\Documents\attendance-management-system
+Backend: attendance-be
+Frontend: attendance-fe
+
+Concrete deliverables:
+- Backend: add QR_CODE attendance source, QR attendance session entity/types/persistence/seed/schema, admin+HR create/list/close QR sessions API, employee submit QR token API that records attendance using logged-in user and current time into existing attendance records.
+- Frontend: add models, role-based tabs/screens for admin/HR QR session management and employee QR attendance submit screen. Scanner-ready UX is fine, token input is required. Show generated QR content/token for demo.
+- Integrate into existing auth/role visibility.
+- Build backend and frontend and fix all compile errors.
+- Print a final summary only after builds finish.
+
+Important: edit real files, not just inspect. When done, print the exact files changed.

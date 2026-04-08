@@ -1,0 +1,21 @@
+Audit and improve ONLY the attendance/cham cong flow in this repo so it feels production-ready for a large enterprise app.
+Project has attendance-be and attendance-fe.
+
+Focus on:
+- check-in/check-out correctness
+- attendance status display (ON_TIME/LATE/INCOMPLETE)
+- employee self-service UX
+- manager/HR/admin visibility and actions
+- ties between invalid/missing attendance and EXPLANATION request flow
+- validation messages and guardrails
+- attendance tables/summaries/modals
+- camera/mock attendance coherence if it affects records
+- UI polish for attendance pages
+
+Requirements:
+- Keep existing role-based visibility working
+- Preserve architecture unless small refactor needed
+- Avoid unrelated rewrites
+- Keep Vietnamese labels where appropriate
+- Build backend and frontend and fix compile issues
+- At the end, print a concise summary: issues found, what changed, files changed, build status

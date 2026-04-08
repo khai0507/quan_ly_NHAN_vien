@@ -58,17 +58,37 @@
       } @else {
         <span class="eyebrow">Recovery</span>
         <h2>Quên mật khẩu</h2>
-        <p>Nhập email đã đăng ký, xác thực OTP rồi đặt mật khẩu mới.</p>
+        <p>Nhập email đã đăng ký, xác thực mã OTP rồi đặt lại mật khẩu mới.</p>
 
-        <div class="panel nested">
-          <h3>Bước 1 - Gửi mã xác nhận</h3>
-          <label>Email đã đăng ký <input [(ngModel)]="forgotPasswordForm.identifier" type="email" placeholder="name@company.com" /></label>
+        <div class="recovery-steps">
+          <div class="recovery-step" [class.active]="forgotPasswordState().step === 'request'" [class.done]="forgotPasswordState().step !== 'request'">
+            <span>1</span>
+            <div><strong>Email</strong><small>Gửi mã xác nhận</small></div>
+          </div>
+          <div class="recovery-step" [class.active]="forgotPasswordState().step === 'verify'" [class.done]="forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done'">
+            <span>2</span>
+            <div><strong>OTP</strong><small>Xác thực mã</small></div>
+          </div>
+          <div class="recovery-step" [class.active]="forgotPasswordState().step === 'reset'" [class.done]="forgotPasswordState().step === 'done'">
+            <span>3</span>
+            <div><strong>Mật khẩu mới</strong><small>Cập nhật tài khoản</small></div>
+          </div>
+        </div>
+
+        <div class="recovery-card">
+          <div class="recovery-card-head">
+            <h3>Bước 1 · Gửi mã xác nhận</h3>
+            <span class="badge muted">Email đã đăng ký</span>
+          </div>
+          <label>Email đã đăng ký
+            <input [(ngModel)]="forgotPasswordForm.identifier" type="email" placeholder="name@company.com" />
+          </label>
           <button type="button" (click)="requestResetOtp()">Gửi mã xác nhận</button>
           @if (forgotPasswordState().delivery) {
-            <p class="hint">OTP đã gửi tới: {{ forgotPasswordState().delivery }}</p>
+            <p class="hint">Mã OTP đã gửi tới: {{ forgotPasswordState().delivery }}</p>
           }
           @if (forgotPasswordState().mailEnabled) {
-            <p class="hint">Kiểm tra email/inbox/spam để lấy mã OTP và nhập ở bước tiếp theo.</p>
+            <p class="hint">Kiểm tra email, inbox hoặc spam để lấy mã OTP.</p>
           }
           @if (!forgotPasswordState().mailEnabled && forgotPasswordState().mockOtp) {
             <p class="hint">Chế độ test: OTP hiện tại là <strong>{{ forgotPasswordState().mockOtp }}</strong></p>
@@ -76,25 +96,35 @@
         </div>
 
         @if (forgotPasswordState().step === 'verify' || forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done') {
-          <div class="panel nested top-gap">
-            <h3>Bước 2 - Nhập mã OTP</h3>
-            <label>Mã OTP <input [(ngModel)]="otpForm.otpCode" placeholder="Nhập 6 số OTP" /></label>
+          <div class="recovery-card top-gap">
+            <div class="recovery-card-head">
+              <h3>Bước 2 · Nhập mã OTP</h3>
+              <span class="badge muted">6 chữ số</span>
+            </div>
+            <label>Mã OTP
+              <input [(ngModel)]="otpForm.otpCode" placeholder="Nhập 6 số OTP" maxlength="6" />
+            </label>
             <button type="button" (click)="verifyOtp()" [disabled]="forgotPasswordState().step !== 'verify'">Xác nhận OTP</button>
           </div>
         }
 
         @if (forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done') {
-          <div class="panel nested top-gap">
-            <h3>Bước 3 - Cập nhật mật khẩu mới</h3>
-            <label>Mật khẩu mới <input [(ngModel)]="otpForm.newPassword" type="password" placeholder="Tối thiểu 6 ký tự" /></label>
+          <div class="recovery-card top-gap">
+            <div class="recovery-card-head">
+              <h3>Bước 3 · Cập nhật mật khẩu mới</h3>
+              <span class="badge muted">Tối thiểu 6 ký tự</span>
+            </div>
+            <label>Mật khẩu mới
+              <input [(ngModel)]="otpForm.newPassword" type="password" placeholder="Nhập mật khẩu mới" />
+            </label>
             <button type="button" (click)="resetPassword()" [disabled]="forgotPasswordState().step !== 'reset'">Đổi mật khẩu</button>
           </div>
         }
 
         @if (forgotPasswordState().step === 'done') {
-          <div class="panel nested top-gap">
-            <strong>Đặt lại mật khẩu thành công.</strong>
-            <p class="hint">Bây giờ bạn có thể quay về màn đăng nhập và dùng mật khẩu mới.</p>
+          <div class="recovery-success top-gap">
+            <strong>Đặt lại mật khẩu thành công</strong>
+            <p class="hint">Bạn có thể quay lại đăng nhập và sử dụng mật khẩu mới ngay bây giờ.</p>
           </div>
         }
 
