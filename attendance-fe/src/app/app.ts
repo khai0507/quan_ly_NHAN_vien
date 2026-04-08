@@ -97,7 +97,8 @@ export class App {
   protected readonly attendanceAction = signal<AttendanceAction>('CHECK_IN');
 
   protected readonly loginForm = { username: 'admin', password: '123456' };
-  protected readonly forgotPasswordForm = { identifier: 'employee' };
+  protected readonly authScreen = signal<'login' | 'forgot-password'>('login');
+  protected readonly forgotPasswordForm = { identifier: '' };
   protected readonly otpForm = { sessionId: 0, otpCode: '', resetToken: '', newPassword: '123456' };
   protected readonly forgotPasswordState = signal<{ step: 'request' | 'verify' | 'reset' | 'done'; delivery: string; mockOtp: string; expiresAt: string; deliveryMode: 'smtp' | 'disabled'; mailEnabled: boolean }>({ step: 'request', delivery: '', mockOtp: '', expiresAt: '', deliveryMode: 'disabled', mailEnabled: false });
 
@@ -169,11 +170,28 @@ export class App {
     if (this.token()) this.loadAll();
   }
 
+  protected openForgotPassword() {
+    this.authScreen.set('forgot-password');
+    this.forgotPasswordState.set({ step: 'request', delivery: '', mockOtp: '', expiresAt: '', deliveryMode: 'disabled', mailEnabled: false });
+    this.forgotPasswordForm.identifier = '';
+    this.otpForm.sessionId = 0;
+    this.otpForm.otpCode = '';
+    this.otpForm.resetToken = '';
+    this.otpForm.newPassword = '123456';
+    this.clearMessages();
+  }
+
+  protected backToLogin() {
+    this.authScreen.set('login');
+    this.clearMessages();
+  }
+
   protected login() {
     this.clearMessages();
     this.loading.set(true);
     this.http.post<LoginResponse>(`${this.apiBase}/auth/login`, this.loginForm).subscribe({
       next: (response) => {
+        this.authScreen.set('login');
         this.token.set(response.token);
         this.currentUser.set(response.user);
         this.demoAccounts.set(response.demoAccounts ?? []);
@@ -513,9 +531,9 @@ export class App {
   protected clearAccountForm() { this.accountForm.id = null; this.accountForm.username = ''; this.accountForm.fullName = ''; this.accountForm.role = 'EMPLOYEE'; this.accountForm.status = 'ACTIVE'; this.accountForm.employeeId = null; this.accountForm.password = '123456'; }
   protected toggleAccountStatus(account: UserAccount) { const nextStatus = account.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'; this.patch(`/accounts/${account.id}/status`, { status: nextStatus }, () => { this.showSuccess(`Đã chuyển trạng thái tài khoản sang ${nextStatus}.`); this.loadAccounts(); }); }
 
-  protected requestResetOtp() { this.clearMessages(); this.http.post<{ sessionId: number; deliveryTargetMasked: string; expiresAt: string; mockOtp?: string; deliveryMode?: 'smtp' | 'disabled'; mailEnabled?: boolean }>(`${this.apiBase}/auth/forgot-password`, this.forgotPasswordForm).subscribe({ next: (response) => { const mailEnabled = response.mailEnabled ?? response.deliveryMode === 'smtp'; this.otpForm.sessionId = response.sessionId; this.otpForm.otpCode = mailEnabled ? '' : (response.mockOtp ?? ''); this.forgotPasswordState.set({ step: 'verify', delivery: response.deliveryTargetMasked, mockOtp: mailEnabled ? '' : (response.mockOtp ?? ''), expiresAt: response.expiresAt, deliveryMode: response.deliveryMode ?? 'disabled', mailEnabled }); this.showSuccess(mailEnabled ? 'Đã gửi OTP về email.' : 'Mail chưa bật, đang dùng OTP hiển thị tại màn hình.'); }, error: (error) => this.showError(error.error?.message || 'Không tạo được OTP reset.') }); }
-  protected verifyOtp() { this.clearMessages(); this.http.post<{ resetToken: string }>(`${this.apiBase}/auth/verify-reset-otp`, { sessionId: this.otpForm.sessionId, otpCode: this.otpForm.otpCode }).subscribe({ next: (response) => { this.otpForm.resetToken = response.resetToken; this.forgotPasswordState.update((state) => ({ ...state, step: 'reset' })); this.showSuccess('OTP hợp lệ.'); }, error: (error) => this.showError(error.error?.message || 'OTP không hợp lệ.') }); }
-  protected resetPassword() { this.clearMessages(); this.http.post(`${this.apiBase}/auth/reset-password`, { resetToken: this.otpForm.resetToken, newPassword: this.otpForm.newPassword }).subscribe({ next: () => { this.forgotPasswordState.update((state) => ({ ...state, step: 'done' })); this.showSuccess('Đổi mật khẩu thành công.'); }, error: (error) => this.showError(error.error?.message || 'Đổi mật khẩu thất bại.') }); }
+  protected requestResetOtp() { this.clearMessages(); this.http.post<{ sessionId: number; deliveryTargetMasked: string; expiresAt: string; mockOtp?: string; deliveryMode?: 'smtp' | 'disabled'; mailEnabled?: boolean }>(`${this.apiBase}/auth/forgot-password`, this.forgotPasswordForm).subscribe({ next: (response) => { const mailEnabled = response.mailEnabled ?? response.deliveryMode === 'smtp'; this.otpForm.sessionId = response.sessionId; this.otpForm.otpCode = ''; this.otpForm.resetToken = ''; this.forgotPasswordState.set({ step: 'verify', delivery: response.deliveryTargetMasked, mockOtp: mailEnabled ? '' : (response.mockOtp ?? ''), expiresAt: response.expiresAt, deliveryMode: response.deliveryMode ?? 'disabled', mailEnabled }); this.showSuccess(mailEnabled ? 'Đã gửi mã OTP về email đã đăng ký.' : 'Mail chưa bật, đang dùng OTP hiển thị tại màn hình để test.'); }, error: (error) => this.showError(error.error?.message || 'Không gửi được mã xác nhận.') }); }
+  protected verifyOtp() { this.clearMessages(); this.http.post<{ resetToken: string }>(`${this.apiBase}/auth/verify-reset-otp`, { sessionId: this.otpForm.sessionId, otpCode: this.otpForm.otpCode }).subscribe({ next: (response) => { this.otpForm.resetToken = response.resetToken; this.forgotPasswordState.update((state) => ({ ...state, step: 'reset' })); this.showSuccess('Xác thực OTP thành công. Mời nhập mật khẩu mới.'); }, error: (error) => this.showError(error.error?.message || 'OTP không hợp lệ.') }); }
+  protected resetPassword() { this.clearMessages(); this.http.post(`${this.apiBase}/auth/reset-password`, { resetToken: this.otpForm.resetToken, newPassword: this.otpForm.newPassword }).subscribe({ next: () => { this.forgotPasswordState.update((state) => ({ ...state, step: 'done' })); this.showSuccess('Đặt lại mật khẩu thành công. Bạn có thể đăng nhập lại.'); }, error: (error) => this.showError(error.error?.message || 'Đặt lại mật khẩu thất bại.') }); }
 
   protected loadMonthlyReport() { const employeeIdQuery = this.reportFilter.employeeId ? `&employeeId=${this.reportFilter.employeeId}` : ''; this.get<MonthlyAttendanceResponse>(`/reports/monthly-attendance?month=${this.reportFilter.month}${employeeIdQuery}`, (data) => this.monthlySummary.set(data)); }
   protected exportMonthlyCsv() { const employeeIdQuery = this.reportFilter.employeeId ? `&employeeId=${this.reportFilter.employeeId}` : ''; this.http.get(`${this.apiBase}/reports/monthly-attendance?month=${this.reportFilter.month}${employeeIdQuery}&format=csv`, { headers: this.authHeaders(), responseType: 'blob' }).subscribe({ next: (blob) => { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `monthly-attendance-${this.reportFilter.month}.csv`; link.click(); URL.revokeObjectURL(url); this.showSuccess('Đã export báo cáo CSV.'); }, error: (error) => this.showError(error.error?.message || 'Export CSV thất bại.') }); }
