@@ -4,6 +4,7 @@ import { AppError, assert } from './errors';
 import { appendAudit, nextId } from './logic';
 import { AppStore, AuthUser, Database, RefreshSession, User } from './types';
 import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken } from './auth';
+import { hashPassword, isPasswordHash, verifyPassword } from './passwordSecurity';
 
 function nowIso() {
   return new Date().toISOString();
@@ -83,10 +84,16 @@ function findRefreshSession(db: Database, refreshToken: string, jwtSecret: strin
 export async function loginWithRefreshToken(store: AppStore, username: string, password: string, jwtSecret: string) {
   const db = store.get();
   revokeExpiredSessions(db);
-  const user = db.users.find((item) => item.username === username && item.password === password);
+  const user = db.users.find((item) => item.username === username);
 
   assert(user, 401, 'Invalid username or password.');
+  const passwordCheck = await verifyPassword(password, user.password);
+  assert(passwordCheck.matches, 401, 'Invalid username or password.');
   assert(user.status === 'ACTIVE', 403, 'Account is inactive.');
+
+  if (passwordCheck.needsMigration) {
+    user.password = await hashPassword(password);
+  }
 
   const { session, refreshToken } = createRefreshSession(db, user, jwtSecret);
   const authUser = responseUser(user);
@@ -94,7 +101,8 @@ export async function loginWithRefreshToken(store: AppStore, username: string, p
   appendAudit(db, authUser, 'AUTH', user.id, 'LOGIN', `User ${user.username} logged in`, {
     username: user.username,
     refreshSessionId: session.id,
-    activeRefreshSessions: activeRefreshSessions(db, user.id).length
+    activeRefreshSessions: activeRefreshSessions(db, user.id).length,
+    passwordMigration: passwordCheck.needsMigration ? 'LEGACY_PLAINTEXT_TO_SCRYPT' : 'NONE'
   });
   await store.save();
 
@@ -103,7 +111,7 @@ export async function loginWithRefreshToken(store: AppStore, username: string, p
     refreshToken,
     user: authUser,
     refreshSession: sanitizeRefreshSession(session),
-    demoAccounts: db.users.map((item) => ({ username: item.username, role: item.role, password: item.password, status: item.status }))
+    demoAccounts: db.users.map((item) => ({ username: item.username, role: item.role, password: isPasswordHash(item.password) ? 'Use current assigned password' : item.password, status: item.status }))
   };
 }
 

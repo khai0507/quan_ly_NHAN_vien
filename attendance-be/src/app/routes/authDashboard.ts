@@ -7,6 +7,7 @@ import { loginWithRefreshToken, logoutRefreshSession, refreshAccessToken } from 
 import { assert } from '../errors';
 import { appendAudit, buildDashboard, maskDeliveryTarget, nextId } from '../logic';
 import { sendOtpEmail } from '../mailer';
+import { hashPassword } from '../passwordSecurity';
 import { AppStore } from '../types';
 import { ensurePositiveInteger, requiredBoolean, requiredString } from '../validation';
 
@@ -174,8 +175,8 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
     const user = db.users.find((item) => item.id === session.userId);
     assert(user, 404, 'User not found for reset session.');
 
-    user.password = newPassword;
     const revokedAt = new Date().toISOString();
+    user.password = await hashPassword(newPassword);
     for (const refreshSession of db.refreshSessions) {
       if (refreshSession.userId === user.id && !refreshSession.revokedAt) {
         refreshSession.revokedAt = revokedAt;
@@ -185,7 +186,7 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
     session.status = 'COMPLETED';
     session.completedAt = revokedAt;
     session.resetToken = null;
-    appendAudit(db, null, 'AUTH', user.id, 'PASSWORD_RESET_COMPLETED', `Password reset completed for ${user.username}`, { sessionId: session.id, username: user.username });
+    appendAudit(db, null, 'AUTH', user.id, 'PASSWORD_RESET_COMPLETED', `Password reset completed for ${user.username}`, { sessionId: session.id, username: user.username, passwordMigration: 'RESET_TO_SCRYPT', revokedRefreshSessionsAt: revokedAt });
     await store.save();
 
     res.json({ success: true, username: user.username });

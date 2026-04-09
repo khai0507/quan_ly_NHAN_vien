@@ -19,8 +19,8 @@ import {
   validateUserRelations,
   sanitizeShiftInput
 } from '../logic';
-import { sendAccountCreatedEmail } from '../mailer';
-import { AppStore, Department, Employee, Shift, User } from '../types';
+import { createAccount, updateAccount } from '../accountService';
+import { AppStore, Department, Employee, Shift } from '../types';
 import { ensurePositiveInteger } from '../validation';
 
 export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
@@ -160,30 +160,7 @@ export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
     const db = store.get();
     const payload = sanitizeUserInput(req.body);
     validateUserRelations(db, payload);
-    const account: User = { id: nextId(db.users), username: payload.username, password: payload.password, fullName: payload.fullName, role: payload.role, status: payload.status, employeeId: payload.employeeId ?? undefined };
-    db.users.push(account);
-
-    const linkedEmployee = account.employeeId ? db.employees.find((item) => item.id === account.employeeId) ?? null : null;
-    const mailResult = linkedEmployee?.email
-      ? await sendAccountCreatedEmail({
-          to: linkedEmployee.email,
-          fullName: linkedEmployee.fullName || account.fullName,
-          username: account.username,
-          role: account.role
-        })
-      : { enabled: false, previewOnly: true, deliveryMode: 'disabled' as const, sent: false, failureReason: 'disabled' as const };
-
-    appendAudit(db, actor, 'ACCOUNT', account.id, 'CREATE', `Created account ${account.username}`, {
-      username: account.username,
-      role: account.role,
-      status: account.status,
-      employeeId: account.employeeId ?? null,
-      notificationEmail: linkedEmployee?.email ?? null,
-      mailSent: mailResult.sent,
-      mailDeliveryMode: mailResult.deliveryMode,
-      mailFailureReason: mailResult.failureReason ?? null
-    });
-    await store.save();
+    const { account, mailResult } = await createAccount(store, actor, payload);
     res.status(201).json({ ...account, password: undefined, mailResult });
   });
 
@@ -194,16 +171,7 @@ export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
     assert(account, 404, 'Account not found.');
     const payload = sanitizeUserInput({ ...account, ...req.body, password: req.body.password ?? account.password });
     validateUserRelations(db, payload, account.id);
-    assert(!(actor.userId === account.id && payload.role !== 'ADMIN'), 409, 'Admin cannot remove their own admin role.');
-    const before = { username: account.username, fullName: account.fullName, role: account.role, status: account.status, employeeId: account.employeeId ?? null };
-    account.username = payload.username;
-    account.password = payload.password;
-    account.fullName = payload.fullName;
-    account.role = payload.role;
-    account.status = payload.status;
-    account.employeeId = payload.employeeId ?? undefined;
-    appendAudit(db, actor, 'ACCOUNT', account.id, 'UPDATE', `Updated account ${account.username}`, summarizeEntityChange(before, { username: account.username, fullName: account.fullName, role: account.role, status: account.status, employeeId: account.employeeId ?? null }));
-    await store.save();
+    await updateAccount(store, actor, account, payload);
     res.json({ ...account, password: undefined });
   });
 
