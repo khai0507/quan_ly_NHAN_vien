@@ -8,7 +8,7 @@ import { assert } from '../errors';
 import { appendAudit, buildDashboard, maskDeliveryTarget, nextId } from '../logic';
 import { sendOtpEmail } from '../mailer';
 import { AppStore } from '../types';
-import { ensurePositiveInteger, requiredString } from '../validation';
+import { ensurePositiveInteger, requiredBoolean, requiredString } from '../validation';
 
 function generateOtpCode(): string {
   return String(randomInt(0, 1_000_000)).padStart(6, '0');
@@ -41,8 +41,9 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
 
   router.post('/auth/logout', async (req, res) => {
     const refreshToken = requiredString(req.body.refreshToken, 'refreshToken');
-    await logoutRefreshSession(store, refreshToken, jwtSecret, null);
-    res.json({ success: true });
+    const allDevices = req.body.allDevices === undefined ? false : requiredBoolean(req.body.allDevices, 'allDevices');
+    const response = await logoutRefreshSession(store, refreshToken, allDevices, jwtSecret, null);
+    res.json(response);
   });
 
   router.post('/auth/forgot-password', async (req, res) => {

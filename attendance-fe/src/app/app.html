@@ -39,7 +39,8 @@
           @if (currentUser()?.role === 'ADMIN' || currentUser()?.role === 'HR') {
             <button type="button" class="ghost" (click)="resetSeed()">Reset seed</button>
           }
-          <button type="button" class="danger" (click)="logout()">Đăng xuất</button>
+          <button type="button" class="ghost" (click)="logout(true)" [disabled]="loading()">Đăng xuất mọi thiết bị</button>
+          <button type="button" class="danger" (click)="logout()" [disabled]="loading()">Đăng xuất</button>
         </div>
       </div>
     }

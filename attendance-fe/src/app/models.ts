@@ -281,3 +281,9 @@ export type RefreshTokenResponse = {
   user: CurrentUser;
   refreshSession: AuthSessionInfo;
 };
+
+export type LogoutResponse = {
+  success: boolean;
+  allDevices: boolean;
+  revokedSessionCount: number;
+};

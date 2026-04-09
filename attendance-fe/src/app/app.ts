@@ -18,6 +18,7 @@ import {
   FaceEvent,
   LeaveRequest,
   LoginResponse,
+  LogoutResponse,
   MonthlyAttendanceResponse,
   RefreshTokenResponse,
   Notification,
@@ -215,19 +216,31 @@ export class App {
     });
   }
 
-  protected logout() {
+  protected logout(allDevices = false) {
     const refreshToken = this.refreshToken();
-    if (refreshToken) {
-      this.http.post(`${this.apiBase}/auth/logout`, { refreshToken }, { headers: this.authHeaders() }).subscribe({
-        next: () => undefined,
-        error: () => undefined
-      });
+    if (!refreshToken) {
+      this.finishLogoutCleanup();
+      return;
     }
-    this.clearAuthSession();
-    this.activeTab.set('dashboard');
-    this.closeAllModals();
-    this.resetCollections();
+
     this.clearMessages();
+    this.loading.set(true);
+    this.http.post<LogoutResponse>(`${this.apiBase}/auth/logout`, { refreshToken, allDevices }, { headers: this.authHeaders() }).subscribe({
+      next: (response) => {
+        this.finishLogoutCleanup();
+        this.showSuccess(response.allDevices ? 'Đã đăng xuất khỏi tất cả thiết bị.' : 'Đã đăng xuất khỏi thiết bị hiện tại.');
+        this.loading.set(false);
+      },
+      error: (error) => {
+        this.loading.set(false);
+        if (this.isAuthTerminationError(error)) {
+          this.finishLogoutCleanup();
+          this.showError(this.resolveErrorMessage(error, 'Phiên đăng nhập không còn hợp lệ. Đã xóa phiên cục bộ.'));
+          return;
+        }
+        this.showError(this.resolveErrorMessage(error, 'Đăng xuất thất bại. Phiên hiện tại vẫn được giữ nguyên.'));
+      }
+    });
   }
 
   protected selectTab(tab: TabKey) {
@@ -720,6 +733,13 @@ export class App {
     localStorage.removeItem('attendance_user');
   }
 
+  private finishLogoutCleanup() {
+    this.clearAuthSession();
+    this.activeTab.set('dashboard');
+    this.closeAllModals();
+    this.resetCollections();
+  }
+
   private async tryRefreshAccessToken(showError = true): Promise<boolean> {
     if (this.refreshInFlight) {
       return this.refreshInFlight;
@@ -1003,6 +1023,12 @@ export class App {
   }
   private isUnauthorizedError(error: unknown) {
     return typeof error === 'object' && error !== null && 'status' in error && (error as { status?: number }).status === 401;
+  }
+  private isBadRequestError(error: unknown) {
+    return typeof error === 'object' && error !== null && 'status' in error && (error as { status?: number }).status === 400;
+  }
+  private isAuthTerminationError(error: unknown) {
+    return this.isUnauthorizedError(error) || this.isBadRequestError(error);
   }
   private resolveErrorMessage(error: unknown, fallback: string) {
     const message = typeof error === 'object' && error !== null && 'error' in error

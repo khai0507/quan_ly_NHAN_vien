@@ -1,3 +1,5 @@
+import jwt from 'jsonwebtoken';
+
 import { AppError, assert } from './errors';
 import { appendAudit, nextId } from './logic';
 import { AppStore, AuthUser, Database, RefreshSession, User } from './types';
@@ -59,13 +61,23 @@ function revokeExpiredSessions(db: Database) {
 }
 
 function findRefreshSession(db: Database, refreshToken: string, jwtSecret: string) {
-  const payload = verifyRefreshToken(refreshToken, jwtSecret);
-  const session = db.refreshSessions.find((item) => item.id === payload.sessionId && item.userId === payload.userId);
-  assert(session, 401, 'Refresh token không hợp lệ.');
-  assert(!session.revokedAt, 401, 'Phiên đăng nhập đã được đăng xuất.');
-  assert(!isExpired(session.expiresAt), 401, 'Refresh token đã hết hạn.');
-  assert(session.tokenHash === hashToken(refreshToken), 401, 'Refresh token không hợp lệ.');
-  return { payload, session };
+  try {
+    const payload = verifyRefreshToken(refreshToken, jwtSecret);
+    const session = db.refreshSessions.find((item) => item.id === payload.sessionId && item.userId === payload.userId);
+    assert(session, 401, 'Refresh token không hợp lệ.');
+    assert(!session.revokedAt, 401, 'Phiên đăng nhập đã được đăng xuất.');
+    assert(!isExpired(session.expiresAt), 401, 'Refresh token đã hết hạn.');
+    assert(session.tokenHash === hashToken(refreshToken), 401, 'Refresh token không hợp lệ.');
+    return { payload, session };
+  } catch (error) {
+    if (error instanceof jwt.TokenExpiredError) {
+      throw new AppError(401, 'Refresh token đã hết hạn.');
+    }
+    if (error instanceof jwt.JsonWebTokenError) {
+      throw new AppError(400, 'Refresh token không đúng định dạng hoặc chữ ký không hợp lệ.');
+    }
+    throw error;
+  }
 }
 
 export async function loginWithRefreshToken(store: AppStore, username: string, password: string, jwtSecret: string) {
@@ -124,25 +136,35 @@ export async function refreshAccessToken(store: AppStore, refreshToken: string, 
   };
 }
 
-export async function logoutRefreshSession(store: AppStore, refreshToken: string, jwtSecret: string, actor?: AuthUser | null) {
+export async function logoutRefreshSession(store: AppStore, refreshToken: string, allDevices: boolean, jwtSecret: string, actor?: AuthUser | null) {
   const db = store.get();
   revokeExpiredSessions(db);
 
-  try {
-    const { session, payload } = findRefreshSession(db, refreshToken, jwtSecret);
-    const user = db.users.find((item) => item.id === payload.userId);
-    session.revokedAt = nowIso();
-    session.lastUsedAt = session.revokedAt;
+  const { session, payload } = findRefreshSession(db, refreshToken, jwtSecret);
+  const user = db.users.find((item) => item.id === payload.userId);
+  assert(user, 401, 'User not found for refresh session.');
 
-    appendAudit(db, actor ?? (user ? responseUser(user) : null), 'AUTH', payload.userId, 'LOGOUT', `User ${user?.username ?? payload.userId} logged out`, {
-      refreshSessionId: session.id
-    });
-    await store.save();
-    return { success: true };
-  } catch (error) {
-    if (error instanceof AppError && error.status === 401) {
-      return { success: true };
-    }
-    throw error;
+  const revokedAt = nowIso();
+  const sessionsToRevoke = allDevices
+    ? db.refreshSessions.filter((item) => item.userId === payload.userId && !item.revokedAt)
+    : [session];
+
+  for (const item of sessionsToRevoke) {
+    item.revokedAt = revokedAt;
+    item.lastUsedAt = revokedAt;
   }
+
+  appendAudit(db, actor ?? responseUser(user), 'AUTH', payload.userId, allDevices ? 'LOGOUT_ALL_DEVICES' : 'LOGOUT', allDevices ? `User ${user.username} logged out from all devices` : `User ${user.username} logged out`, {
+    refreshSessionId: session.id,
+    revokedSessionIds: sessionsToRevoke.map((item) => item.id),
+    allDevices,
+    revokedSessionCount: sessionsToRevoke.length
+  });
+  await store.save();
+
+  return {
+    success: true,
+    allDevices,
+    revokedSessionCount: sessionsToRevoke.length
+  };
 }
