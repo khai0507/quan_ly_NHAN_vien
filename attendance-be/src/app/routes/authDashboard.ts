@@ -6,7 +6,7 @@ import { authGuard, requireUser } from '../auth';
 import { loginWithRefreshToken, logoutRefreshSession, refreshAccessToken } from '../authService';
 import { assert } from '../errors';
 import { appendAudit, buildDashboard, maskDeliveryTarget, nextId } from '../logic';
-import { isMailEnabled, sendOtpEmail } from '../mailer';
+import { sendOtpEmail } from '../mailer';
 import { AppStore } from '../types';
 import { ensurePositiveInteger, requiredString } from '../validation';
 
@@ -55,7 +55,9 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
     assert(user.status === 'ACTIVE', 403, 'Account is inactive.');
 
     const employee = user.employeeId ? db.employees.find((item) => item.id === user.employeeId) : undefined;
-    const deliveryTarget = employee?.email ?? `${user.username}@mock.local`;
+    const employeeEmail = employee?.email?.trim() || '';
+    const hasRealEmail = employeeEmail.includes('@') && !employeeEmail.toLowerCase().endsWith('@mock.local');
+    const deliveryTarget = hasRealEmail ? employeeEmail : `${user.username}@mock.local`;
     assert(deliveryTarget.includes('@'), 400, 'Account does not have a valid email to receive OTP.');
 
     const now = new Date();
@@ -83,12 +85,20 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
     };
     db.passwordResetSessions.unshift(session);
 
-    const mailResult = await sendOtpEmail({
-      to: session.deliveryTarget,
-      username: session.username,
-      otpCode: session.otpCode,
-      expiresAt: session.expiresAt
-    });
+    const mailResult = hasRealEmail
+      ? await sendOtpEmail({
+          to: session.deliveryTarget,
+          username: session.username,
+          otpCode: session.otpCode,
+          expiresAt: session.expiresAt
+        })
+      : {
+          enabled: false,
+          previewOnly: true,
+          deliveryMode: 'disabled' as const,
+          sent: false,
+          failureReason: 'disabled' as const
+        };
 
     appendAudit(db, null, 'AUTH', user.id, 'PASSWORD_RESET_REQUESTED', `Generated OTP reset flow for ${user.username}`, {
       userId: user.id,
@@ -105,8 +115,8 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
       deliveryTargetMasked: maskDeliveryTarget(session.deliveryTarget),
       expiresAt: session.expiresAt,
       deliveryMode: mailResult.deliveryMode,
-      mockOtp: mailResult.enabled ? undefined : session.otpCode,
-      mailEnabled: isMailEnabled()
+      mockOtp: mailResult.sent ? undefined : session.otpCode,
+      mailEnabled: mailResult.sent
     });
   });
 
