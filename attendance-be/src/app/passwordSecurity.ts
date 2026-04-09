@@ -1,9 +1,13 @@
 import { randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
+import { assert } from './errors';
+
 const scrypt = promisify(scryptCallback);
 const PASSWORD_PREFIX = 'scrypt';
 const SCRYPT_KEYLEN = 64;
+const PASSWORD_MIN_LENGTH = 8;
+const PASSWORD_POLICY_MESSAGE = 'Password must be at least 8 characters and include uppercase, lowercase, number, and special character.';
 
 function splitStoredPassword(value: string) {
   const parts = value.split('$');
@@ -47,6 +51,21 @@ export async function verifyPassword(password: string, storedPassword: string): 
   };
 }
 
-export async function ensurePasswordHash(passwordOrHash: string): Promise<string> {
-  return isPasswordHash(passwordOrHash) ? passwordOrHash : hashPassword(passwordOrHash);
+export function assertPasswordPolicy(password: string, fieldName = 'password'): string {
+  const normalized = typeof password === 'string' ? password : '';
+  assert(normalized.length >= PASSWORD_MIN_LENGTH, 400, `${fieldName}: ${PASSWORD_POLICY_MESSAGE}`);
+  assert(/[a-z]/.test(normalized), 400, `${fieldName}: ${PASSWORD_POLICY_MESSAGE}`);
+  assert(/[A-Z]/.test(normalized), 400, `${fieldName}: ${PASSWORD_POLICY_MESSAGE}`);
+  assert(/\d/.test(normalized), 400, `${fieldName}: ${PASSWORD_POLICY_MESSAGE}`);
+  assert(/[^A-Za-z0-9]/.test(normalized), 400, `${fieldName}: ${PASSWORD_POLICY_MESSAGE}`);
+  return normalized;
+}
+
+export async function ensurePasswordHash(passwordOrHash: string, fieldName = 'password'): Promise<string> {
+  if (isPasswordHash(passwordOrHash)) {
+    return passwordOrHash;
+  }
+
+  assertPasswordPolicy(passwordOrHash, fieldName);
+  return hashPassword(passwordOrHash);
 }

@@ -7,7 +7,7 @@ import { loginWithRefreshToken, logoutRefreshSession, refreshAccessToken } from 
 import { assert } from '../errors';
 import { appendAudit, buildDashboard, maskDeliveryTarget, nextId } from '../logic';
 import { sendOtpEmail } from '../mailer';
-import { hashPassword } from '../passwordSecurity';
+import { hashPassword, assertPasswordPolicy } from '../passwordSecurity';
 import { AppStore } from '../types';
 import { ensurePositiveInteger, requiredBoolean, requiredString } from '../validation';
 
@@ -157,8 +157,7 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
 
   router.post('/auth/reset-password', async (req, res) => {
     const resetToken = requiredString(req.body.resetToken, 'resetToken');
-    const newPassword = requiredString(req.body.newPassword, 'newPassword');
-    assert(newPassword.length >= 6, 400, 'newPassword must be at least 6 characters.');
+    const newPassword = assertPasswordPolicy(requiredString(req.body.newPassword, 'newPassword'), 'newPassword');
 
     const db = store.get();
     const session = db.passwordResetSessions.find((item) => item.resetToken === resetToken);

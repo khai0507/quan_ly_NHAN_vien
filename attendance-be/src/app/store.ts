@@ -197,7 +197,11 @@ function ensureNumberArray(value: unknown): number[] {
 function normalizeDatabaseShape(raw: Database): Database {
   const users = ensureArray<Database['users'][number]>(raw.users).map((user) => ({
     ...user,
-    status: user.status ?? 'ACTIVE'
+    status: user.status ?? 'ACTIVE',
+    failedLoginAttempts: Number.isFinite(user.failedLoginAttempts) ? Number(user.failedLoginAttempts) : 0,
+    lockoutUntil: user.lockoutUntil ?? null,
+    loginWindowStartedAt: user.loginWindowStartedAt ?? null,
+    loginAttemptCount: Number.isFinite(user.loginAttemptCount) ? Number(user.loginAttemptCount) : 0
   }));
 
   const notifications = ensureArray<Database['notifications'][number]>(raw.notifications).map((notification) => ({

@@ -45,6 +45,10 @@ export type User = {
   role: Role;
   status: AccountStatus;
   employeeId?: number;
+  failedLoginAttempts?: number;
+  lockoutUntil?: string | null;
+  loginWindowStartedAt?: string | null;
+  loginAttemptCount?: number;
 };
 
 export type Department = {

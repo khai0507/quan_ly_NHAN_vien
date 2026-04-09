@@ -6,6 +6,11 @@ import { AppStore, AuthUser, Database, RefreshSession, User } from './types';
 import { hashToken, signAccessToken, signRefreshToken, verifyRefreshToken } from './auth';
 import { hashPassword, isPasswordHash, verifyPassword } from './passwordSecurity';
 
+const LOGIN_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
+const LOGIN_RATE_LIMIT_MAX_ATTEMPTS = 10;
+const LOGIN_LOCKOUT_THRESHOLD = 5;
+const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
+
 function nowIso() {
   return new Date().toISOString();
 }
@@ -81,19 +86,116 @@ function findRefreshSession(db: Database, refreshToken: string, jwtSecret: strin
   }
 }
 
+function ensureLoginTrackingDefaults(user: User) {
+  user.failedLoginAttempts ??= 0;
+  user.lockoutUntil ??= null;
+  user.loginWindowStartedAt ??= null;
+  user.loginAttemptCount ??= 0;
+}
+
+function updateLoginRateLimit(user: User, now = Date.now()) {
+  ensureLoginTrackingDefaults(user);
+  const windowStartedAt = user.loginWindowStartedAt ? Date.parse(user.loginWindowStartedAt) : Number.NaN;
+  const windowExpired = Number.isNaN(windowStartedAt) || now - windowStartedAt >= LOGIN_RATE_LIMIT_WINDOW_MS;
+
+  if (windowExpired) {
+    user.loginWindowStartedAt = new Date(now).toISOString();
+    user.loginAttemptCount = 1;
+  } else {
+    user.loginAttemptCount = (user.loginAttemptCount ?? 0) + 1;
+  }
+
+  if ((user.loginAttemptCount ?? 0) > LOGIN_RATE_LIMIT_MAX_ATTEMPTS) {
+    const retryAfterMs = Math.max(1_000, LOGIN_RATE_LIMIT_WINDOW_MS - (now - Date.parse(user.loginWindowStartedAt!)));
+    return {
+      limited: true as const,
+      details: {
+        retryAfterSeconds: Math.ceil(retryAfterMs / 1000),
+        rateLimitWindowMs: LOGIN_RATE_LIMIT_WINDOW_MS,
+        maxAttempts: LOGIN_RATE_LIMIT_MAX_ATTEMPTS
+      }
+    };
+  }
+
+  return { limited: false as const };
+}
+
+function ensureAccountNotLocked(user: User, now = Date.now()) {
+  ensureLoginTrackingDefaults(user);
+  if (!user.lockoutUntil) {
+    return;
+  }
+
+  const lockoutUntilMs = Date.parse(user.lockoutUntil);
+  if (Number.isNaN(lockoutUntilMs) || lockoutUntilMs <= now) {
+    user.lockoutUntil = null;
+    user.failedLoginAttempts = 0;
+    return;
+  }
+
+  throw new AppError(423, 'Account is temporarily locked due to repeated failed login attempts.', {
+    lockoutUntil: user.lockoutUntil,
+    retryAfterSeconds: Math.ceil((lockoutUntilMs - now) / 1000)
+  });
+}
+
+function registerFailedLogin(user: User, now = Date.now()) {
+  ensureLoginTrackingDefaults(user);
+  user.failedLoginAttempts = (user.failedLoginAttempts ?? 0) + 1;
+
+  if ((user.failedLoginAttempts ?? 0) >= LOGIN_LOCKOUT_THRESHOLD) {
+    user.lockoutUntil = new Date(now + LOGIN_LOCKOUT_MS).toISOString();
+  }
+}
+
+function clearLoginFailures(user: User) {
+  ensureLoginTrackingDefaults(user);
+  user.failedLoginAttempts = 0;
+  user.lockoutUntil = null;
+}
+
 export async function loginWithRefreshToken(store: AppStore, username: string, password: string, jwtSecret: string) {
   const db = store.get();
   revokeExpiredSessions(db);
   const user = db.users.find((item) => item.username === username);
 
   assert(user, 401, 'Invalid username or password.');
+  const now = Date.now();
+  ensureLoginTrackingDefaults(user);
+  const rateLimitState = updateLoginRateLimit(user, now);
+  if (rateLimitState.limited) {
+    appendAudit(db, null, 'AUTH', user.id, 'LOGIN_RATE_LIMITED', `Rate limited login for ${user.username}`, {
+      username: user.username,
+      rateLimitWindowStartedAt: user.loginWindowStartedAt,
+      rateLimitAttemptCount: user.loginAttemptCount,
+      ...rateLimitState.details
+    });
+    await store.save();
+    throw new AppError(429, 'Too many login attempts. Please wait a few minutes and try again.', rateLimitState.details);
+  }
+  ensureAccountNotLocked(user, now);
+
   const passwordCheck = await verifyPassword(password, user.password);
-  assert(passwordCheck.matches, 401, 'Invalid username or password.');
+  if (!passwordCheck.matches) {
+    registerFailedLogin(user, now);
+    appendAudit(db, null, 'AUTH', user.id, 'LOGIN_FAILED', `Failed login for ${user.username}`, {
+      username: user.username,
+      failedLoginAttempts: user.failedLoginAttempts,
+      lockoutUntil: user.lockoutUntil,
+      rateLimitWindowStartedAt: user.loginWindowStartedAt,
+      rateLimitAttemptCount: user.loginAttemptCount
+    });
+    await store.save();
+    assert(false, 401, user.lockoutUntil ? 'Account is temporarily locked due to repeated failed login attempts.' : 'Invalid username or password.');
+  }
+
   assert(user.status === 'ACTIVE', 403, 'Account is inactive.');
 
   if (passwordCheck.needsMigration) {
     user.password = await hashPassword(password);
   }
+
+  clearLoginFailures(user);
 
   const { session, refreshToken } = createRefreshSession(db, user, jwtSecret);
   const authUser = responseUser(user);
@@ -102,7 +204,9 @@ export async function loginWithRefreshToken(store: AppStore, username: string, p
     username: user.username,
     refreshSessionId: session.id,
     activeRefreshSessions: activeRefreshSessions(db, user.id).length,
-    passwordMigration: passwordCheck.needsMigration ? 'LEGACY_PLAINTEXT_TO_SCRYPT' : 'NONE'
+    passwordMigration: passwordCheck.needsMigration ? 'LEGACY_PLAINTEXT_TO_SCRYPT' : 'NONE',
+    rateLimitWindowStartedAt: user.loginWindowStartedAt,
+    rateLimitAttemptCount: user.loginAttemptCount
   });
   await store.save();
 

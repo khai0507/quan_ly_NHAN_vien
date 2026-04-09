@@ -255,7 +255,7 @@ switch ($Action) {
     $connection = New-SqlConnection -InitialCatalog $DatabaseName
     try {
       $state = [ordered]@{
-        users = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, username, password, full_name AS fullName, role, status, employee_id AS employeeId FROM users ORDER BY id')
+        users = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, username, password, full_name AS fullName, role, status, employee_id AS employeeId, failed_login_attempts AS failedLoginAttempts, lockout_until AS lockoutUntil, login_window_started_at AS loginWindowStartedAt, login_attempt_count AS loginAttemptCount FROM users ORDER BY id')
         departments = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, code, name, parent_department_id AS parentDepartmentId FROM departments ORDER BY id')
         employees = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, code, full_name AS fullName, email, phone, department_id AS departmentId, position, manager_id AS managerId, status FROM employees ORDER BY id')
         shifts = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, code, name, start_time AS startTime, end_time AS endTime, late_grace_minutes AS lateGraceMinutes FROM shifts ORDER BY id')
@@ -331,7 +331,11 @@ switch ($Action) {
         @{ Column = 'full_name'; Property = 'fullName' },
         @{ Column = 'role'; Property = 'role' },
         @{ Column = 'status'; Property = 'status' },
-        @{ Column = 'employee_id'; Property = 'employeeId' }
+        @{ Column = 'employee_id'; Property = 'employeeId' },
+        @{ Column = 'failed_login_attempts'; Property = 'failedLoginAttempts' },
+        @{ Column = 'lockout_until'; Property = 'lockoutUntil' },
+        @{ Column = 'login_window_started_at'; Property = 'loginWindowStartedAt' },
+        @{ Column = 'login_attempt_count'; Property = 'loginAttemptCount' }
       ) -Records @($database.users)
 
       Insert-Records -Connection $connection -Transaction $transaction -TableName 'shifts' -Columns @(

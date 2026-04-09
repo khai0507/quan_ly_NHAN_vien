@@ -6,7 +6,7 @@ import { assert } from './errors';
 
 export type AccountPayload = {
   username: string;
-  password: string;
+  password?: string;
   fullName: string;
   role: User['role'];
   status: User['status'];
@@ -30,7 +30,7 @@ function buildRoleAssignment(actor: AuthUser, payload: AccountPayload, previousR
 
 export async function createAccount(store: AppStore, actor: AuthUser, payload: AccountPayload) {
   const db = store.get();
-  const passwordHash = await ensurePasswordHash(payload.password);
+  const passwordHash = await ensurePasswordHash(payload.password ?? '', 'password');
   const account: User = {
     id: nextId(db.users),
     username: payload.username,
@@ -38,7 +38,11 @@ export async function createAccount(store: AppStore, actor: AuthUser, payload: A
     fullName: payload.fullName,
     role: payload.role,
     status: payload.status,
-    employeeId: payload.employeeId ?? undefined
+    employeeId: payload.employeeId ?? undefined,
+    failedLoginAttempts: 0,
+    lockoutUntil: null,
+    loginWindowStartedAt: null,
+    loginAttemptCount: 0
   };
   db.users.push(account);
 
@@ -73,7 +77,9 @@ export async function updateAccount(store: AppStore, actor: AuthUser, account: U
   const before = { username: account.username, fullName: account.fullName, role: account.role, status: account.status, employeeId: account.employeeId ?? null };
 
   account.username = payload.username;
-  account.password = await ensurePasswordHash(payload.password);
+  if (payload.password !== undefined) {
+    account.password = await ensurePasswordHash(payload.password, 'password');
+  }
   account.fullName = payload.fullName;
   account.role = payload.role;
   account.status = payload.status;

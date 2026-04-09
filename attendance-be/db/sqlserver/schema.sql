@@ -58,6 +58,10 @@ BEGIN
     role NVARCHAR(20) NOT NULL,
     status NVARCHAR(20) NOT NULL CONSTRAINT DF_users_status DEFAULT N'ACTIVE',
     employee_id INT NULL,
+    failed_login_attempts INT NOT NULL CONSTRAINT DF_users_failed_login_attempts DEFAULT 0,
+    lockout_until NVARCHAR(40) NULL,
+    login_window_started_at NVARCHAR(40) NULL,
+    login_attempt_count INT NOT NULL CONSTRAINT DF_users_login_attempt_count DEFAULT 0,
     CONSTRAINT FK_users_employee FOREIGN KEY (employee_id) REFERENCES dbo.employees(id)
   );
 END
@@ -66,6 +70,30 @@ GO
 IF COL_LENGTH('dbo.users', 'status') IS NULL
 BEGIN
   ALTER TABLE dbo.users ADD status NVARCHAR(20) NOT NULL CONSTRAINT DF_users_status_migrated DEFAULT N'ACTIVE';
+END
+GO
+
+IF COL_LENGTH('dbo.users', 'failed_login_attempts') IS NULL
+BEGIN
+  ALTER TABLE dbo.users ADD failed_login_attempts INT NOT NULL CONSTRAINT DF_users_failed_login_attempts_migrated DEFAULT 0;
+END
+GO
+
+IF COL_LENGTH('dbo.users', 'lockout_until') IS NULL
+BEGIN
+  ALTER TABLE dbo.users ADD lockout_until NVARCHAR(40) NULL;
+END
+GO
+
+IF COL_LENGTH('dbo.users', 'login_window_started_at') IS NULL
+BEGIN
+  ALTER TABLE dbo.users ADD login_window_started_at NVARCHAR(40) NULL;
+END
+GO
+
+IF COL_LENGTH('dbo.users', 'login_attempt_count') IS NULL
+BEGIN
+  ALTER TABLE dbo.users ADD login_attempt_count INT NOT NULL CONSTRAINT DF_users_login_attempt_count_migrated DEFAULT 0;
 END
 GO
 

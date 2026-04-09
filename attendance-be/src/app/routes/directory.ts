@@ -158,7 +158,7 @@ export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
   router.post('/accounts', authGuard(jwtSecret, ['ADMIN']), async (req, res) => {
     const actor = requireUser(req);
     const db = store.get();
-    const payload = sanitizeUserInput(req.body);
+    const payload = sanitizeUserInput(req.body, { requirePassword: true });
     validateUserRelations(db, payload);
     const { account, mailResult } = await createAccount(store, actor, payload);
     res.status(201).json({ ...account, password: undefined, mailResult });
@@ -169,7 +169,7 @@ export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
     const db = store.get();
     const account = db.users.find((item) => item.id === ensurePositiveInteger(req.params.id, 'id'));
     assert(account, 404, 'Account not found.');
-    const payload = sanitizeUserInput({ ...account, ...req.body, password: req.body.password ?? account.password });
+    const payload = sanitizeUserInput({ ...account, ...req.body }, { requirePassword: false });
     validateUserRelations(db, payload, account.id);
     await updateAccount(store, actor, account, payload);
     res.json({ ...account, password: undefined });

@@ -154,10 +154,20 @@ export function sanitizeEmployeeInput(body: Record<string, unknown>) {
   };
 }
 
-export function sanitizeUserInput(body: Record<string, unknown>) {
+export function sanitizeUserInput(body: Record<string, unknown>, options?: { requirePassword?: boolean }) {
+  const requirePassword = options?.requirePassword ?? true;
+  const rawPassword = body.password;
+  const password = rawPassword === undefined || rawPassword === null || rawPassword === ''
+    ? undefined
+    : requiredString(rawPassword, 'password');
+
+  if (requirePassword) {
+    assert(password !== undefined, 400, 'password is required.');
+  }
+
   return {
     username: requiredString(body.username, 'username').toLowerCase(),
-    password: requiredString(body.password, 'password'),
+    password,
     fullName: requiredString(body.fullName, 'fullName'),
     role: requiredEnum(body.role, 'role', ['ADMIN', 'HR', 'MANAGER', 'EMPLOYEE'] as const),
     status: body.status ? requiredEnum(body.status, 'status', accountStatuses) : 'ACTIVE',
