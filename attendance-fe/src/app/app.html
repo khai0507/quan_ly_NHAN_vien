@@ -10,7 +10,7 @@
   }
 </div>
 
-<div class="shell" [class.modal-active]="isAnyModalOpen()">
+<div class="shell" [class.modal-active]="isAnyModalOpen()" [class.auth-shell-active]="!token()">
   <header class="topbar">
     <div class="topbar-copy">
       <span class="eyebrow">Attendance Management</span>
@@ -47,90 +47,153 @@
   </header>
 
   @if (!token()) {
-    <section class="login-card">
-      @if (authScreen() === 'login') {
-        <span class="eyebrow">Welcome back</span>
-        <h2>Đăng nhập hệ thống</h2>
-        <p>Tài khoản mẫu: admin / hr / manager / employee / employee2 — mật khẩu mặc định: 123456</p>
-        <label>Tên đăng nhập <input [(ngModel)]="loginForm.username" placeholder="username" /></label>
-        <label>Mật khẩu <input [(ngModel)]="loginForm.password" type="password" placeholder="password" /></label>
-        <button type="button" (click)="login()" [disabled]="loading()">{{ loading() ? 'Đang đăng nhập...' : 'Đăng nhập' }}</button>
-        <button type="button" class="ghost" (click)="openForgotPassword()">Quên mật khẩu?</button>
-      } @else {
-        <span class="eyebrow">Recovery</span>
-        <h2>Quên mật khẩu</h2>
-        <p>Nhập email đã đăng ký, xác thực mã OTP rồi đặt lại mật khẩu mới.</p>
+    <section class="auth-shell">
+      <div class="auth-back-row">
+        @if (authScreen() === 'forgot-password') {
+          <button type="button" class="ghost auth-back-button" (click)="backToLogin()">← Quay lại</button>
+        }
+      </div>
 
-        <div class="recovery-steps">
-          <div class="recovery-step" [class.active]="forgotPasswordState().step === 'request'" [class.done]="forgotPasswordState().step !== 'request'">
-            <span>1</span>
-            <div><strong>Email</strong><small>Gửi mã xác nhận</small></div>
-          </div>
-          <div class="recovery-step" [class.active]="forgotPasswordState().step === 'verify'" [class.done]="forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done'">
-            <span>2</span>
-            <div><strong>OTP</strong><small>Xác thực mã</small></div>
-          </div>
-          <div class="recovery-step" [class.active]="forgotPasswordState().step === 'reset'" [class.done]="forgotPasswordState().step === 'done'">
-            <span>3</span>
-            <div><strong>Mật khẩu mới</strong><small>Cập nhật tài khoản</small></div>
-          </div>
-        </div>
-
-        <div class="recovery-card">
-          <div class="recovery-card-head">
-            <h3>Bước 1 · Gửi mã xác nhận</h3>
-            <span class="badge muted">Email đã đăng ký</span>
-          </div>
-          <label>Email đã đăng ký
-            <input [(ngModel)]="forgotPasswordForm.identifier" type="email" placeholder="name@company.com" />
-          </label>
-          <button type="button" (click)="requestResetOtp()">Gửi mã xác nhận</button>
-          @if (forgotPasswordState().delivery) {
-            <p class="hint">Mã OTP đã gửi tới: {{ forgotPasswordState().delivery }}</p>
-          }
-          @if (forgotPasswordState().mailEnabled) {
-            <p class="hint">Kiểm tra email, inbox hoặc spam để lấy mã OTP.</p>
-          }
-          @if (!forgotPasswordState().mailEnabled && forgotPasswordState().mockOtp) {
-            <p class="hint">Chế độ test: OTP hiện tại là <strong>{{ forgotPasswordState().mockOtp }}</strong></p>
+      <div class="login-card auth-card">
+        <div class="auth-header">
+          <span class="eyebrow auth-eyebrow">Cổng đăng nhập</span>
+          @if (authScreen() === 'login') {
+            <h2>Đăng nhập vào hệ thống</h2>
+            <p>Chọn hình thức đăng nhập phù hợp để truy cập hệ thống quản lý chấm công.</p>
+          } @else {
+            <h2>Khôi phục mật khẩu</h2>
+            <p>Nhập email đã đăng ký, xác thực OTP rồi đặt lại mật khẩu mới để quay lại hệ thống.</p>
           }
         </div>
 
-        @if (forgotPasswordState().step === 'verify' || forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done') {
-          <div class="recovery-card top-gap">
-            <div class="recovery-card-head">
-              <h3>Bước 2 · Nhập mã OTP</h3>
-              <span class="badge muted">6 chữ số</span>
+        @if (authScreen() === 'login') {
+          <div class="auth-option-grid">
+            <article class="auth-option-card auth-option-card--form">
+              <div class="auth-option-head">
+                <span class="auth-option-icon">⌁</span>
+                <div>
+                  <h3>Đăng nhập thông thường</h3>
+                  <p>Sử dụng tài khoản nội bộ đã được cấp để truy cập nhanh vào hệ thống.</p>
+                </div>
+              </div>
+
+              <div class="auth-demo-note">
+                <strong>Tài khoản mẫu:</strong>
+                <span>admin / hr / manager / employee / employee2 — mật khẩu mặc định: 123456</span>
+              </div>
+
+              <label>Tên đăng nhập <input [(ngModel)]="loginForm.username" placeholder="username" /></label>
+              <label>Mật khẩu <input [(ngModel)]="loginForm.password" type="password" placeholder="password" /></label>
+
+              <div class="auth-option-actions">
+                <button type="button" class="auth-primary-button" (click)="login()" [disabled]="loading()">{{ loading() ? 'Đang đăng nhập...' : 'Đăng nhập' }}</button>
+                <button type="button" class="ghost auth-link-button" (click)="openForgotPassword()">Quên mật khẩu?</button>
+              </div>
+            </article>
+
+            <article class="auth-option-card auth-option-card--vneid">
+              <div class="auth-option-head">
+                <span class="auth-option-icon auth-option-icon--accent">VN</span>
+                <div>
+                  <h3>Đăng nhập bằng VNeID</h3>
+                  <p>Ưu tiên cho người dùng sử dụng định danh điện tử tích hợp theo cấu hình nghiệp vụ.</p>
+                </div>
+              </div>
+
+              <div class="vneid-illustration" aria-hidden="true">
+                <div class="vneid-phone-frame">
+                  <div class="vneid-screen">
+                    <span class="vneid-chip">VNeID</span>
+                    <div class="vneid-avatar"></div>
+                    <div class="vneid-lines">
+                      <span></span>
+                      <span></span>
+                      <span></span>
+                    </div>
+                  </div>
+                </div>
+                <div class="vneid-signal vneid-signal--one"></div>
+                <div class="vneid-signal vneid-signal--two"></div>
+              </div>
+
+              <div class="vneid-copy-block">
+                <strong>Sẵn sàng cho luồng định danh điện tử</strong>
+                <p>Khu vực này được bố trí để tích hợp đăng nhập VNeID mà không ảnh hưởng luồng đăng nhập hiện tại.</p>
+              </div>
+
+              <button type="button" class="ghost auth-secondary-button" disabled>Đăng nhập bằng VNeID</button>
+            </article>
+          </div>
+        } @else {
+          <div class="recovery-steps">
+            <div class="recovery-step" [class.active]="forgotPasswordState().step === 'request'" [class.done]="forgotPasswordState().step !== 'request'">
+              <span>1</span>
+              <div><strong>Email</strong><small>Gửi mã xác nhận</small></div>
             </div>
-            <label>Mã OTP
-              <input [(ngModel)]="otpForm.otpCode" placeholder="Nhập 6 số OTP" maxlength="6" />
-            </label>
-            <button type="button" (click)="verifyOtp()" [disabled]="forgotPasswordState().step !== 'verify'">Xác nhận OTP</button>
-          </div>
-        }
-
-        @if (forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done') {
-          <div class="recovery-card top-gap">
-            <div class="recovery-card-head">
-              <h3>Bước 3 · Cập nhật mật khẩu mới</h3>
-              <span class="badge muted">Tối thiểu 6 ký tự</span>
+            <div class="recovery-step" [class.active]="forgotPasswordState().step === 'verify'" [class.done]="forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done'">
+              <span>2</span>
+              <div><strong>OTP</strong><small>Xác thực mã</small></div>
             </div>
-            <label>Mật khẩu mới
-              <input [(ngModel)]="otpForm.newPassword" type="password" placeholder="Nhập mật khẩu mới" />
+            <div class="recovery-step" [class.active]="forgotPasswordState().step === 'reset'" [class.done]="forgotPasswordState().step === 'done'">
+              <span>3</span>
+              <div><strong>Mật khẩu mới</strong><small>Cập nhật tài khoản</small></div>
+            </div>
+          </div>
+
+          <div class="recovery-card">
+            <div class="recovery-card-head">
+              <h3>Bước 1 · Gửi mã xác nhận</h3>
+              <span class="badge muted">Email đã đăng ký</span>
+            </div>
+            <label>Email đã đăng ký
+              <input [(ngModel)]="forgotPasswordForm.identifier" type="email" placeholder="name@company.com" />
             </label>
-            <button type="button" (click)="resetPassword()" [disabled]="forgotPasswordState().step !== 'reset'">Đổi mật khẩu</button>
+            <button type="button" (click)="requestResetOtp()">Gửi mã xác nhận</button>
+            @if (forgotPasswordState().delivery) {
+              <p class="hint">Mã OTP đã gửi tới: {{ forgotPasswordState().delivery }}</p>
+            }
+            @if (forgotPasswordState().mailEnabled) {
+              <p class="hint">Kiểm tra email, inbox hoặc spam để lấy mã OTP.</p>
+            }
+            @if (!forgotPasswordState().mailEnabled && forgotPasswordState().mockOtp) {
+              <p class="hint">Chế độ test: OTP hiện tại là <strong>{{ forgotPasswordState().mockOtp }}</strong></p>
+            }
           </div>
-        }
 
-        @if (forgotPasswordState().step === 'done') {
-          <div class="recovery-success top-gap">
-            <strong>Đặt lại mật khẩu thành công</strong>
-            <p class="hint">Bạn có thể quay lại đăng nhập và sử dụng mật khẩu mới ngay bây giờ.</p>
-          </div>
-        }
+          @if (forgotPasswordState().step === 'verify' || forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done') {
+            <div class="recovery-card top-gap">
+              <div class="recovery-card-head">
+                <h3>Bước 2 · Nhập mã OTP</h3>
+                <span class="badge muted">6 chữ số</span>
+              </div>
+              <label>Mã OTP
+                <input [(ngModel)]="otpForm.otpCode" placeholder="Nhập 6 số OTP" maxlength="6" />
+              </label>
+              <button type="button" (click)="verifyOtp()" [disabled]="forgotPasswordState().step !== 'verify'">Xác nhận OTP</button>
+            </div>
+          }
 
-        <button type="button" class="ghost top-gap" (click)="backToLogin()">Quay lại đăng nhập</button>
-      }
+          @if (forgotPasswordState().step === 'reset' || forgotPasswordState().step === 'done') {
+            <div class="recovery-card top-gap">
+              <div class="recovery-card-head">
+                <h3>Bước 3 · Cập nhật mật khẩu mới</h3>
+                <span class="badge muted">Tối thiểu 6 ký tự</span>
+              </div>
+              <label>Mật khẩu mới
+                <input [(ngModel)]="otpForm.newPassword" type="password" placeholder="Nhập mật khẩu mới" />
+              </label>
+              <button type="button" (click)="resetPassword()" [disabled]="forgotPasswordState().step !== 'reset'">Đổi mật khẩu</button>
+            </div>
+          }
+
+          @if (forgotPasswordState().step === 'done') {
+            <div class="recovery-success top-gap">
+              <strong>Đặt lại mật khẩu thành công</strong>
+              <p class="hint">Bạn có thể quay lại đăng nhập và sử dụng mật khẩu mới ngay bây giờ.</p>
+            </div>
+          }
+        }
+      </div>
     </section>
   } @else {
     <div class="layout">
