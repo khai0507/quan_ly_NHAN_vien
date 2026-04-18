@@ -567,7 +567,7 @@ export class App {
     this.clearMessages();
     this.http.post<{ attendance: Attendance | null; faceEvent: FaceEvent; attendanceUpdated: boolean }>(`${this.apiBase}/attendance-events/mock-camera`, this.cameraForm, { headers: this.authHeaders() }).subscribe({
       next: (response) => {
-        this.showSuccess(`Đã tạo camera event ${response.faceEvent.eventType} (${response.faceEvent.recognitionStatus}).`);
+        this.showSuccess(`Đã tạo lượt quét mô phỏng ${response.faceEvent.eventType} (${response.faceEvent.recognitionStatus}).`);
         this.selectedCameraEmployeeId.set(response.faceEvent.employeeId);
         this.closeModal('camera');
         this.loadAttendances();
@@ -577,7 +577,7 @@ export class App {
         this.loadAuditLogs();
         this.loadDevices();
       },
-      error: (error) => this.showError(error.error?.message || 'Không tạo được mock camera event.')
+      error: (error) => this.showError(error.error?.message || 'Không tạo được lượt quét QR mô phỏng.')
     });
   }
 
@@ -590,7 +590,7 @@ export class App {
     return status === 'ON_TIME' ? 'badge success' : status === 'LATE' ? 'badge warning' : 'badge danger';
   }
   protected attendanceSourceLabel(source: Attendance['source']) {
-    return source === 'SELF_SERVICE' ? 'Tự chấm công' : source === 'CAMERA_AI' ? 'Camera AI' : source === 'QR_CODE' ? 'QR Code' : 'Điều chỉnh tay';
+    return source === 'SELF_SERVICE' ? 'Tự chấm công' : source === 'CAMERA_AI' ? 'Quét QR / kiosk' : source === 'QR_CODE' ? 'QR Code' : 'Điều chỉnh tay';
   }
   protected canManageAttendance() { return this.currentUser()?.role !== 'EMPLOYEE'; }
   protected qrSessionModeLabel(mode: QrAttendanceSession['mode']) { return mode === 'CHECK_IN' ? 'Check-in' : 'Check-out'; }
@@ -630,7 +630,7 @@ export class App {
       requests: 'Tạo đơn, gửi đơn và duyệt đơn.',
       notifications: 'Thông báo nội bộ theo phạm vi.',
       reports: 'Tổng hợp công theo tháng và xuất CSV.',
-      camera: 'Mock event camera và nhận diện.',
+      camera: 'Mô phỏng lượt quét QR/kiosk và điểm danh.',
       devices: 'Thiết bị chấm công và trạng thái sync.',
       audit: 'Lịch sử thao tác và metadata.',
       'forgot-password': 'Khôi phục mật khẩu bằng OTP.'
@@ -877,7 +877,7 @@ export class App {
           { key: 'requests', label: 'Đơn từ' },
           { key: 'notifications', label: 'Thông báo' },
           { key: 'reports', label: 'Báo cáo' },
-          { key: 'camera', label: 'Camera / AI' },
+          { key: 'camera', label: 'QR / Kiosk' },
           { key: 'devices', label: 'Thiết bị' },
           { key: 'audit', label: 'Audit log' }
         ];
@@ -906,7 +906,7 @@ export class App {
           { key: 'requests', label: 'Đơn từ' },
           { key: 'notifications', label: 'Thông báo' },
           { key: 'reports', label: 'Báo cáo' },
-          { key: 'camera', label: 'Camera / AI' },
+          { key: 'camera', label: 'QR / Kiosk' },
           { key: 'audit', label: 'Audit log' }
         ];
       case 'EMPLOYEE':

@@ -213,13 +213,13 @@
 
             <div class="panel nested top-gap">
               <div class="section-subhead">
-                <h3>Face events gần đây</h3>
-                <span class="hint inline">Luồng nhận diện camera và AI</span>
+                <h3>Lượt quét QR gần đây</h3>
+                <span class="hint inline">Luồng chấm công QR / kiosk theo thời gian thực</span>
               </div>
               @if ((dashboard()?.recentFaceEvents || []).length) {
                 <div class="table-wrap">
                   <table>
-                    <thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Event</th><th>Recognition</th></tr></thead>
+                    <thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Sự kiện</th><th>Trạng thái</th></tr></thead>
                     <tbody>
                       @for (event of dashboard()?.recentFaceEvents || []; track event.id) {
                         <tr>
@@ -234,8 +234,8 @@
                 </div>
               } @else {
                 <div class="empty-state">
-                  <strong>Chưa có sự kiện camera</strong>
-                  <span>Mock camera hoặc event AI mới sẽ được liệt kê tại khu vực này.</span>
+                  <strong>Chưa có lượt quét QR</strong>
+                  <span>Các lượt quét QR/kiosk mới sẽ được liệt kê tại khu vực này.</span>
                 </div>
               }
             </div>
@@ -584,7 +584,7 @@
               <div class="actions top-gap"><button type="button" (click)="loadMonthlyReport()">Tải báo cáo</button><button type="button" class="ghost" (click)="exportMonthlyCsv()">Export CSV</button></div>
             </div>
             <div class="stats-grid"><div class="stat-card"><span>Tổng nhân viên</span><strong>{{ monthlySummary()?.employeeSummary?.length || 0 }}</strong></div><div class="stat-card"><span>Tổng ngày công</span><strong>{{ reportTotalWorkDays() }}</strong></div><div class="stat-card"><span>Tổng đi muộn</span><strong>{{ reportTotalLateCount() }}</strong></div></div>
-            <h3>Tổng hợp theo nhân viên</h3><div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ngày công</th><th>Giờ công</th><th>OT duyệt</th><th>Phép duyệt</th><th>Đi muộn</th></tr></thead><tbody>@for (row of monthlySummary()?.employeeSummary || []; track row.employeeId) { <tr><td>{{ row.employeeName }}</td><td>{{ row.departmentName }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.approvedOtRequests }}</td><td>{{ row.approvedLeaveRequests }}</td><td>{{ row.lateCount }}</td></tr> }</tbody></table></div><h3>Tổng hợp theo phòng ban</h3><div class="table-wrap"><table><thead><tr><th>Phòng ban</th><th>Số nhân viên</th><th>Ngày công</th><th>Giờ công</th><th>Đi muộn</th><th>Chưa đủ công</th></tr></thead><tbody>@for (row of monthlySummary()?.departmentSummary || []; track row.departmentId) { <tr><td>{{ row.departmentName }}</td><td>{{ row.employeeCount }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.lateCount }}</td><td>{{ row.incompleteCount }}</td></tr> }</tbody></table></div><h3>Chi tiết theo ngày</h3><div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Vào/Ra</th><th>Giờ công</th><th>Face events</th><th>Trạng thái</th></tr></thead><tbody>@for (row of monthlySummary()?.details || []; track row.attendanceId) { <tr><td>{{ row.workDate }}</td><td>{{ row.employeeName }}</td><td>{{ row.shiftCode || '-' }}</td><td>{{ row.checkIn || '-' }} / {{ row.checkOut || '-' }}</td><td>{{ workedHours(row.workedMinutes) }}</td><td>{{ row.faceEventCount }}</td><td><span class="badge">{{ row.status }}</span></td></tr> }</tbody></table></div>
+            <h3>Tổng hợp theo nhân viên</h3><div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ngày công</th><th>Giờ công</th><th>OT duyệt</th><th>Phép duyệt</th><th>Đi muộn</th></tr></thead><tbody>@for (row of monthlySummary()?.employeeSummary || []; track row.employeeId) { <tr><td>{{ row.employeeName }}</td><td>{{ row.departmentName }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.approvedOtRequests }}</td><td>{{ row.approvedLeaveRequests }}</td><td>{{ row.lateCount }}</td></tr> }</tbody></table></div><h3>Tổng hợp theo phòng ban</h3><div class="table-wrap"><table><thead><tr><th>Phòng ban</th><th>Số nhân viên</th><th>Ngày công</th><th>Giờ công</th><th>Đi muộn</th><th>Chưa đủ công</th></tr></thead><tbody>@for (row of monthlySummary()?.departmentSummary || []; track row.departmentId) { <tr><td>{{ row.departmentName }}</td><td>{{ row.employeeCount }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.lateCount }}</td><td>{{ row.incompleteCount }}</td></tr> }</tbody></table></div><h3>Chi tiết theo ngày</h3><div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Vào/Ra</th><th>Giờ công</th><th>Lượt quét QR</th><th>Trạng thái</th></tr></thead><tbody>@for (row of monthlySummary()?.details || []; track row.attendanceId) { <tr><td>{{ row.workDate }}</td><td>{{ row.employeeName }}</td><td>{{ row.shiftCode || '-' }}</td><td>{{ row.checkIn || '-' }} / {{ row.checkOut || '-' }}</td><td>{{ workedHours(row.workedMinutes) }}</td><td>{{ row.faceEventCount }}</td><td><span class="badge">{{ row.status }}</span></td></tr> }</tbody></table></div>
           </section>
         }
 
@@ -592,16 +592,16 @@
           <section class="panel page-panel">
             <div class="panel-head">
               <div>
-                <span class="eyebrow">Camera simulation</span>
-                <h2>Mock camera / AI chấm công</h2>
-                <p>Mô phỏng sự kiện camera trong popup riêng, giữ nguyên flow API hiện tại.</p>
+                <span class="eyebrow">QR / Kiosk simulation</span>
+                <h2>Mô phỏng điểm quét QR chấm công</h2>
+                <p>Mô phỏng luồng quét QR/kiosk trong popup riêng, giữ nguyên flow API hiện tại để demo nghiệp vụ.</p>
               </div>
               <div class="actions compact">
-                <button type="button" (click)="openCreateModal('camera')">Tạo mock event</button>
-                <button type="button" class="ghost" (click)="loadFaceEvents()">Tải lại face events</button>
+                <button type="button" (click)="openCreateModal('camera')">Tạo lượt quét mô phỏng</button>
+                <button type="button" class="ghost" (click)="loadFaceEvents()">Tải lại lịch sử quét</button>
               </div>
             </div>
-            <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Camera</th><th>Event</th><th>Recognition</th><th>Confidence</th></tr></thead><tbody>@for (event of faceEvents(); track event.id) { <tr><td>{{ event.capturedAt | date: 'short' }}</td><td>{{ employeeName(event.employeeId) }}</td><td>{{ event.deviceCode }} · {{ event.deviceLocation }}</td><td>{{ event.eventType }}</td><td>{{ event.recognitionStatus }}</td><td>{{ event.confidence }}</td></tr> }</tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Thiết bị / điểm quét</th><th>Sự kiện</th><th>Trạng thái</th><th>Độ tin cậy</th></tr></thead><tbody>@for (event of faceEvents(); track event.id) { <tr><td>{{ event.capturedAt | date: 'short' }}</td><td>{{ employeeName(event.employeeId) }}</td><td>{{ event.deviceCode }} · {{ event.deviceLocation }}</td><td>{{ event.eventType }}</td><td>{{ event.recognitionStatus }}</td><td>{{ event.confidence }}</td></tr> }</tbody></table></div>
           </section>
         }
 
@@ -610,8 +610,8 @@
             <div class="panel-head">
               <div>
                 <span class="eyebrow">Devices</span>
-                <h2>Thiết bị chấm công / face device mock</h2>
-                <p>Quản trị thiết bị chấm công, camera và trạng thái đồng bộ từ popup.</p>
+                <h2>Thiết bị chấm công / kiosk QR</h2>
+                <p>Quản trị thiết bị chấm công, điểm quét QR/kiosk và trạng thái đồng bộ.</p>
               </div>
               @if (canManageDevices()) {
               <button type="button" (click)="openCreateModal('device')">Thêm thiết bị</button>
@@ -691,11 +691,11 @@
   }
 
   @if (cameraModalOpen()) {
-    <div class="modal-backdrop" (click)="closeModal('camera')"><section class="modal-dialog modal-xl" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Camera / AI</p><h3>Tạo mock event chấm công</h3></div><button type="button" class="ghost small" (click)="closeModal('camera')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Thông số capture</h4><div class="form-grid"><label>Nhân viên <select [(ngModel)]="cameraForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Camera code <input [(ngModel)]="cameraForm.deviceCode" /></label><label>Vị trí camera <input [(ngModel)]="cameraForm.deviceLocation" /></label><label>Thời điểm capture <input [(ngModel)]="cameraForm.timestamp" type="datetime-local" /></label><label>Trạng thái nhận diện <select [(ngModel)]="cameraForm.recognitionStatus"><option value="MATCHED">MATCHED</option><option value="LOW_CONFIDENCE">LOW_CONFIDENCE</option><option value="NO_MATCH">NO_MATCH</option><option value="DUPLICATE_SCAN">DUPLICATE_SCAN</option></select></label><label>Hành động mong muốn <select [(ngModel)]="cameraForm.preferredAction"><option value="AUTO">AUTO</option><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></label><label>Confidence <input [(ngModel)]="cameraForm.confidence" type="number" min="0" max="1" step="0.01" /></label><label>Matched label <input [(ngModel)]="cameraForm.matchedLabel" /></label><label class="full-width">Ghi chú <textarea [(ngModel)]="cameraForm.note"></textarea></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('camera')">Hủy</button><button type="button" (click)="runMockCamera()">Tạo mock event</button></div></section></div>
+    <div class="modal-backdrop" (click)="closeModal('camera')"><section class="modal-dialog modal-xl" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">QR / Kiosk</p><h3>Tạo lượt quét QR mô phỏng</h3></div><button type="button" class="ghost small" (click)="closeModal('camera')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Thông số phiên quét</h4><div class="form-grid"><label>Nhân viên <select [(ngModel)]="cameraForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Mã thiết bị / kiosk <input [(ngModel)]="cameraForm.deviceCode" /></label><label>Vị trí điểm quét <input [(ngModel)]="cameraForm.deviceLocation" /></label><label>Thời điểm quét <input [(ngModel)]="cameraForm.timestamp" type="datetime-local" /></label><label>Trạng thái xác nhận <select [(ngModel)]="cameraForm.recognitionStatus"><option value="MATCHED">MATCHED</option><option value="LOW_CONFIDENCE">LOW_CONFIDENCE</option><option value="NO_MATCH">NO_MATCH</option><option value="DUPLICATE_SCAN">DUPLICATE_SCAN</option></select></label><label>Hành động mong muốn <select [(ngModel)]="cameraForm.preferredAction"><option value="AUTO">AUTO</option><option value="CHECK_IN">CHECK_IN</option><option value="CHECK_OUT">CHECK_OUT</option></select></label><label>Điểm tin cậy <input [(ngModel)]="cameraForm.confidence" type="number" min="0" max="1" step="0.01" /></label><label>Nhãn phiên quét <input [(ngModel)]="cameraForm.matchedLabel" /></label><label class="full-width">Ghi chú <textarea [(ngModel)]="cameraForm.note"></textarea></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('camera')">Hủy</button><button type="button" (click)="runMockCamera()">Tạo lượt quét mô phỏng</button></div></section></div>
   }
 
   @if (attendanceModalOpen()) {
-    <div class="modal-backdrop" (click)="closeModal('attendance')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Chấm công</p><h3>{{ editingAttendanceId() ? 'Điều chỉnh bản ghi chấm công' : (attendanceAction() === 'CHECK_IN' ? 'Check-in nhân viên' : 'Check-out nhân viên') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('attendance')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>{{ editingAttendanceId() ? 'Cập nhật dữ liệu công' : (attendanceAction() === 'CHECK_IN' ? 'Thông tin check-in' : 'Thông tin check-out') }}</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="attendanceForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ngày <input [(ngModel)]="attendanceForm.workDate" type="date" /></label><label>Giờ vào <input [(ngModel)]="attendanceForm.checkIn" type="time" /></label><label>Giờ ra <input [(ngModel)]="attendanceForm.checkOut" type="time" /></label>@if (canManageAttendance()) { <label class="full-width">Nguồn dữ liệu <select [(ngModel)]="attendanceForm.source"><option value="SELF_SERVICE">Tự chấm công</option><option value="CAMERA_AI">Camera AI</option><option value="MANUAL">Điều chỉnh tay</option></select></label> }</div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('attendance')">Hủy</button><button type="button" (click)="runAttendanceAction()">{{ editingAttendanceId() ? 'Lưu điều chỉnh' : (attendanceAction() === 'CHECK_IN' ? 'Xác nhận check-in' : 'Xác nhận check-out') }}</button></div></section></div>
+    <div class="modal-backdrop" (click)="closeModal('attendance')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Chấm công</p><h3>{{ editingAttendanceId() ? 'Điều chỉnh bản ghi chấm công' : (attendanceAction() === 'CHECK_IN' ? 'Check-in nhân viên' : 'Check-out nhân viên') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('attendance')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>{{ editingAttendanceId() ? 'Cập nhật dữ liệu công' : (attendanceAction() === 'CHECK_IN' ? 'Thông tin check-in' : 'Thông tin check-out') }}</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="attendanceForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ngày <input [(ngModel)]="attendanceForm.workDate" type="date" /></label><label>Giờ vào <input [(ngModel)]="attendanceForm.checkIn" type="time" /></label><label>Giờ ra <input [(ngModel)]="attendanceForm.checkOut" type="time" /></label>@if (canManageAttendance()) { <label class="full-width">Nguồn dữ liệu <select [(ngModel)]="attendanceForm.source"><option value="SELF_SERVICE">Tự chấm công</option><option value="QR_CODE">Quét QR</option><option value="MANUAL">Điều chỉnh tay</option></select></label> }</div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('attendance')">Hủy</button><button type="button" (click)="runAttendanceAction()">{{ editingAttendanceId() ? 'Lưu điều chỉnh' : (attendanceAction() === 'CHECK_IN' ? 'Xác nhận check-in' : 'Xác nhận check-out') }}</button></div></section></div>
   }
 
   @if (pendingAccountPromptEmployee()) {
