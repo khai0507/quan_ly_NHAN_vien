@@ -11,40 +11,42 @@
 </div>
 
 <div class="shell" [class.modal-active]="isAnyModalOpen()" [class.auth-shell-active]="!token()">
-  <header class="topbar">
-    <div class="topbar-copy">
-      <span class="eyebrow">Attendance Management</span>
-      <h1>Hệ thống quản lý chấm công</h1>
-      <p>Giao diện tối gọn gàng hơn, ưu tiên thao tác nhanh theo vai trò và giữ nguyên luồng nghiệp vụ hiện có.</p>
+  @if (token()) {
+    <header class="topbar">
+      <div class="topbar-copy">
+        <span class="eyebrow">Attendance Management</span>
+        <h1>Hệ thống quản lý chấm công</h1>
+        <p>Giao diện tối gọn gàng hơn, ưu tiên thao tác nhanh theo vai trò và giữ nguyên luồng nghiệp vụ hiện có.</p>
+        @if (currentUser()) {
+          <div class="topbar-meta">
+            <span class="badge role-badge">{{ currentUser()?.role }}</span>
+            <span class="badge muted">Khu vực đang xem: {{ tabLabel(activeTab()) }}</span>
+            <span class="badge muted">Kỳ báo cáo: {{ reportFilter.month || 'Chưa chọn' }}</span>
+          </div>
+        }
+      </div>
+
       @if (currentUser()) {
-        <div class="topbar-meta">
-          <span class="badge role-badge">{{ currentUser()?.role }}</span>
-          <span class="badge muted">Khu vực đang xem: {{ tabLabel(activeTab()) }}</span>
-          <span class="badge muted">Kỳ báo cáo: {{ reportFilter.month || 'Chưa chọn' }}</span>
+        <div class="user-box cardish">
+          <div class="user-identity">
+            <strong>{{ currentUser()?.fullName }}</strong>
+            <span>{{ currentUser()?.username }} · {{ currentUser()?.role }}</span>
+          </div>
+          <div class="user-badges">
+            <span class="badge">Store: {{ dashboard()?.storeStatus?.activeDriver || 'n/a' }}</span>
+            <span class="badge muted">{{ profile()?.department?.name || 'Chưa gán phòng ban' }}</span>
+          </div>
+          <div class="actions compact user-actions">
+            @if (currentUser()?.role === 'ADMIN' || currentUser()?.role === 'HR') {
+              <button type="button" class="ghost" (click)="resetSeed()">Reset seed</button>
+            }
+            <button type="button" class="ghost" (click)="logout(true)" [disabled]="loading()">Đăng xuất mọi thiết bị</button>
+            <button type="button" class="danger" (click)="logout()" [disabled]="loading()">Đăng xuất</button>
+          </div>
         </div>
       }
-    </div>
-
-    @if (currentUser()) {
-      <div class="user-box cardish">
-        <div class="user-identity">
-          <strong>{{ currentUser()?.fullName }}</strong>
-          <span>{{ currentUser()?.username }} · {{ currentUser()?.role }}</span>
-        </div>
-        <div class="user-badges">
-          <span class="badge">Store: {{ dashboard()?.storeStatus?.activeDriver || 'n/a' }}</span>
-          <span class="badge muted">{{ profile()?.department?.name || 'Chưa gán phòng ban' }}</span>
-        </div>
-        <div class="actions compact user-actions">
-          @if (currentUser()?.role === 'ADMIN' || currentUser()?.role === 'HR') {
-            <button type="button" class="ghost" (click)="resetSeed()">Reset seed</button>
-          }
-          <button type="button" class="ghost" (click)="logout(true)" [disabled]="loading()">Đăng xuất mọi thiết bị</button>
-          <button type="button" class="danger" (click)="logout()" [disabled]="loading()">Đăng xuất</button>
-        </div>
-      </div>
-    }
-  </header>
+    </header>
+  }
 
   @if (!token()) {
     <section class="auth-shell">
@@ -92,36 +94,31 @@
             </article>
 
             <article class="auth-option-card auth-option-card--vneid">
-              <div class="auth-option-head">
-                <span class="auth-option-icon auth-option-icon--accent">VN</span>
-                <div>
-                  <h3>Đăng nhập bằng VNeID</h3>
-                  <p>Ưu tiên cho người dùng sử dụng định danh điện tử tích hợp theo cấu hình nghiệp vụ.</p>
-                </div>
+              <div class="auth-option-head auth-option-head--stacked">
+                <span class="auth-kicker">ĐỊNH DANH ĐIỆN TỬ</span>
+                <h3>Đăng nhập bằng VNeID</h3>
               </div>
 
-              <div class="vneid-illustration" aria-hidden="true">
-                <div class="vneid-phone-frame">
-                  <div class="vneid-screen">
-                    <span class="vneid-chip">VNeID</span>
-                    <div class="vneid-avatar"></div>
-                    <div class="vneid-lines">
-                      <span></span>
-                      <span></span>
-                      <span></span>
+              <button type="button" class="option-image-wrapper" (click)="handleLoginVneId()" [disabled]="loading()" [class.is-loading]="loading()" aria-label="Đăng nhập bằng VNeID">
+                <div class="vneid-illustration" aria-hidden="true">
+                  <div class="vneid-phone-frame">
+                    <div class="vneid-screen">
+                      <span class="vneid-chip">VNeID</span>
+                      <div class="vneid-avatar"></div>
+                      <div class="vneid-lines">
+                        <span></span>
+                        <span></span>
+                        <span></span>
+                      </div>
                     </div>
                   </div>
+                  <div class="vneid-signal vneid-signal--one"></div>
+                  <div class="vneid-signal vneid-signal--two"></div>
                 </div>
-                <div class="vneid-signal vneid-signal--one"></div>
-                <div class="vneid-signal vneid-signal--two"></div>
-              </div>
+              </button>
 
-              <div class="vneid-copy-block">
-                <strong>Sẵn sàng cho luồng định danh điện tử</strong>
-                <p>Khu vực này được bố trí để tích hợp đăng nhập VNeID mà không ảnh hưởng luồng đăng nhập hiện tại.</p>
-              </div>
-
-              <button type="button" class="ghost auth-secondary-button" disabled>Đăng nhập bằng VNeID</button>
+              <p class="option-description option-description--compact">Đăng nhập nhanh qua VNeID để đồng bộ định danh điện tử và tăng mức độ an toàn khi truy cập hệ thống.</p>
+              <p class="option-hint">{{ loading() ? 'Đang chuyển hướng đến VNeID...' : 'Nhấn vào biểu tượng để tiếp tục với VNeID.' }}</p>
             </article>
           </div>
         } @else {
