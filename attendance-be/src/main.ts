@@ -7,7 +7,7 @@ import { createStore } from './app/store';
 
 const port = Number(process.env.PORT || 3000);
 const jwtSecret = process.env.JWT_SECRET || 'attendance-secret';
-const qrAutoCreateHour = Number(process.env.QR_AUTO_CREATE_HOUR || 8);
+const qrAutoCreateHour = Number(process.env.QR_AUTO_CREATE_HOUR || 7);
 
 process.on('unhandledRejection', (error) => {
   console.error('[runtime] Unhandled promise rejection', error);
@@ -55,7 +55,7 @@ async function ensureDailyQrSession(store: Awaited<ReturnType<typeof createStore
       expiresAt: `${workDate}T23:59:59.000Z`,
       createdAt: nowIso,
       createdBy: 'system-auto',
-      note: 'Tự động sinh lúc 8h sáng cho toàn công ty'
+      note: `Tự động sinh lúc ${qrAutoCreateHour}h sáng cho toàn công ty`
     });
     await store.save();
     console.log(`[QR] Auto-created daily company QR check-in for ${workDate}`);

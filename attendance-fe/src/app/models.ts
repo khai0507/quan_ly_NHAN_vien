@@ -170,6 +170,33 @@ export type QrAttendanceSession = {
   note: string;
 };
 
+export type DailyAttendanceOverviewItem = {
+  employeeId: number;
+  employeeCode: string;
+  employeeName: string;
+  departmentName: string | null;
+  shiftName: string | null;
+  scheduledStart: string | null;
+  scheduledEnd: string | null;
+  checkIn: string | null;
+  checkOut: string | null;
+  attendanceStatus: AttendanceStatus | null;
+  attendanceState: 'PRESENT' | 'ABSENT';
+  source: AttendanceSource | null;
+};
+
+export type DailyAttendanceOverviewResponse = {
+  workDate: string;
+  summary: {
+    totalEmployees: number;
+    present: number;
+    absent: number;
+    late: number;
+    incomplete: number;
+  };
+  items: DailyAttendanceOverviewItem[];
+};
+
 export type ProfileResponse = {
   user: CurrentUser;
   employee: Employee | null;

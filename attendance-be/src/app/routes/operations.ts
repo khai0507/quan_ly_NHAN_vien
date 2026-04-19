@@ -55,6 +55,54 @@ function createQrAttendanceToken(): string {
   return crypto.randomBytes(8).toString('hex').toUpperCase();
 }
 
+function currentLocalWorkDate() {
+  const now = new Date();
+  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  return local.toISOString().slice(0, 10);
+}
+
+function buildDailyAttendanceOverview(db: Database, scopedEmployeeIds: number[], workDate: string) {
+  const schedulesOnDate = db.schedules.filter((item) => item.workDate === workDate && scopedEmployeeIds.includes(item.employeeId));
+  const scheduledEmployeeIds = Array.from(new Set(schedulesOnDate.map((item) => item.employeeId)));
+  const targetEmployees = (scheduledEmployeeIds.length ? db.employees.filter((item) => scheduledEmployeeIds.includes(item.id)) : db.employees.filter((item) => scopedEmployeeIds.includes(item.id)))
+    .filter((item) => item.status === 'ACTIVE');
+
+  const items = targetEmployees.map((employee) => {
+    const attendance = db.attendances.find((item) => item.employeeId === employee.id && item.workDate === workDate) ?? null;
+    const department = db.departments.find((item) => item.id === employee.departmentId) ?? null;
+    const schedule = schedulesOnDate.find((item) => item.employeeId === employee.id) ?? null;
+    const shift = schedule ? db.shifts.find((item) => item.id === schedule.shiftId) ?? null : null;
+    const attendanceState = attendance?.checkIn ? 'PRESENT' : 'ABSENT';
+
+    return {
+      employeeId: employee.id,
+      employeeCode: employee.code,
+      employeeName: employee.fullName,
+      departmentName: department?.name ?? null,
+      shiftName: shift?.name ?? null,
+      scheduledStart: shift?.startTime ?? null,
+      scheduledEnd: shift?.endTime ?? null,
+      checkIn: attendance?.checkIn ?? null,
+      checkOut: attendance?.checkOut ?? null,
+      attendanceStatus: attendance?.status ?? null,
+      attendanceState,
+      source: attendance?.source ?? null
+    };
+  });
+
+  return {
+    workDate,
+    summary: {
+      totalEmployees: items.length,
+      present: items.filter((item) => item.attendanceState === 'PRESENT').length,
+      absent: items.filter((item) => item.attendanceState === 'ABSENT').length,
+      late: items.filter((item) => item.attendanceStatus === 'LATE').length,
+      incomplete: items.filter((item) => item.attendanceStatus === 'INCOMPLETE').length
+    },
+    items: items.sort((left, right) => left.employeeName.localeCompare(right.employeeName))
+  };
+}
+
 function upsertAttendanceByMode(db: Database, employeeId: number, workDate: string, timeValue: string, mode: 'CHECK_IN' | 'CHECK_OUT', source: Attendance['source']): Attendance {
   let attendance = db.attendances.find((item) => item.employeeId === employeeId && item.workDate === workDate);
 
@@ -230,6 +278,14 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     const db = store.get();
     const employeeIds = getAccessibleEmployeeIds(db, requireUser(req));
     res.json(sortByIdDesc(db.attendances.filter((attendance) => employeeIds.includes(attendance.employeeId))));
+  });
+
+  router.get('/attendances/overview/daily', authGuard(jwtSecret), (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const scopedEmployeeIds = getAccessibleEmployeeIds(db, user);
+    const workDate = typeof req.query.workDate === 'string' && req.query.workDate.trim() ? requiredDate(req.query.workDate, 'workDate') : currentLocalWorkDate();
+    res.json(buildDailyAttendanceOverview(db, scopedEmployeeIds, workDate));
   });
 
   router.put('/attendances/:id', authGuard(jwtSecret, ['ADMIN', 'HR', 'MANAGER']), async (req, res) => {
