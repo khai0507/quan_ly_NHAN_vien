@@ -175,6 +175,8 @@ export class App {
     if (!employeeId) return null;
     return this.todayAttendanceItems().find((item) => item.employeeId === employeeId) ?? null;
   });
+  protected readonly canCheckInNow = computed(() => !!this.activeCheckInSession() && !this.myTodayAttendance()?.checkedIn);
+  protected readonly canCheckOutNow = computed(() => !!this.activeCheckOutSession() && !!this.myTodayAttendance()?.checkedIn && !this.myTodayAttendance()?.checkedOut);
   protected readonly isAnyModalOpen = computed(() => [
     this.accountModalOpen(),
     this.employeeModalOpen(),
@@ -653,10 +655,17 @@ export class App {
   }
   protected myAttendanceStateLabel() {
     const item = this.myTodayAttendance();
-    if (!item) return 'Hôm nay chưa có bản ghi chấm công';
-    if (!item.checkedIn) return 'Bạn chưa check-in';
-    if (!item.checkedOut) return 'Bạn đã check-in, chưa check-out';
-    return 'Bạn đã hoàn tất check-in và check-out';
+    if (!item) return 'Hôm nay bạn chưa check-in';
+    if (!item.checkedIn) return 'Hôm nay bạn chưa check-in';
+    if (!item.checkedOut) return 'Bạn đã check-in, đang chờ check-out';
+    return 'Bạn đã hoàn tất công hôm nay';
+  }
+
+  protected qrActionHint() {
+    if (this.canCheckInNow()) return 'Đang trong khung check-in. Bạn có thể chấm công vào ngay.';
+    if (this.myTodayAttendance()?.checkedIn && !this.canCheckOutNow()) return 'Bạn đã check-in. QR check-out sẽ hiện khi tới giờ ra ca.';
+    if (this.canCheckOutNow()) return 'Đã tới khung check-out. Bạn có thể chấm công ra.';
+    return 'Hiện chưa có thao tác nào cần thực hiện.';
   }
   protected overviewAttendanceStateLabel(state: 'NOT_CHECKED_IN' | 'CHECKED_IN' | 'CHECKED_OUT') {
     return state === 'NOT_CHECKED_IN' ? 'Chưa check-in' : state === 'CHECKED_IN' ? 'Đã check-in' : 'Đã check-out';

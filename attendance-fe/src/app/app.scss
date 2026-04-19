@@ -183,6 +183,14 @@
   box-shadow: 0 14px 28px rgba(37, 99, 235, 0.18);
 }
 
+.operational-filter-bar {
+  flex-wrap: wrap;
+}
+
+.operational-filter-bar button {
+  min-width: 140px;
+}
+
 .sidebar-nav {
   flex-direction: column;
   gap: 10px;

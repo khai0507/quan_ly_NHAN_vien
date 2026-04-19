@@ -55,10 +55,36 @@ function createQrAttendanceToken(): string {
   return crypto.randomBytes(8).toString('hex').toUpperCase();
 }
 
-function currentLocalWorkDate() {
+function currentBangkokTimeParts() {
   const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 10);
+  const formatter = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23'
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(now).filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
+  return {
+    now,
+    workDate: `${parts.year}-${parts.month}-${parts.day}`,
+    currentHour: Number(parts.hour),
+    currentMinute: Number(parts.minute)
+  };
+}
+
+function currentLocalWorkDate() {
+  return currentBangkokTimeParts().workDate;
+}
+
+function canExposeSession(session: QrAttendanceSession, currentHour: number) {
+  if (session.mode === 'CHECK_OUT') {
+    const checkOutVisibleHour = Number(process.env.QR_AUTO_CHECKOUT_HOUR || 17);
+    return currentHour >= checkOutVisibleHour;
+  }
+  return true;
 }
 
 function buildDailyAttendanceOverview(db: Database, scopedEmployeeIds: number[], workDate: string) {
@@ -199,10 +225,14 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
   router.get('/qr-attendance-sessions', authGuard(jwtSecret), (req, res) => {
     const user = requireUser(req);
     const db = store.get();
-    const nowIso = new Date().toISOString();
+    const { now, currentHour } = currentBangkokTimeParts();
+    const nowIso = now.toISOString();
     db.qrAttendanceSessions.forEach((session) => syncQrSessionStatus(session, nowIso));
     const sessions = sortByIdDesc(
-      db.qrAttendanceSessions.filter((session) => (user.role === 'EMPLOYEE' ? session.status === 'ACTIVE' : true))
+      db.qrAttendanceSessions.filter((session) => {
+        if (user.role !== 'EMPLOYEE') return true;
+        return session.status === 'ACTIVE' && canExposeSession(session, currentHour);
+      })
     );
     res.json(sessions);
   });
@@ -269,12 +299,13 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
       }
     }
     token = token.toUpperCase();
-    const now = new Date();
+    const { now, currentHour } = currentBangkokTimeParts();
     const nowIso = now.toISOString();
     const session = db.qrAttendanceSessions.find((item) => item.token === token);
     assert(session, 404, 'QR attendance session not found.');
     syncQrSessionStatus(session, nowIso);
     assert(session.status === 'ACTIVE', 409, 'QR attendance session is no longer active.');
+    assert(canExposeSession(session, currentHour), 409, session.mode === 'CHECK_OUT' ? 'Chưa tới thời gian mở QR check-out.' : 'QR attendance session is not available right now.');
     assert(user.employeeId, 400, 'Current account is not linked to an employee profile.');
 
     const attendance = upsertAttendanceByMode(db, user.employeeId, session.workDate, timeFromTimestamp(nowIso), session.mode, 'QR_CODE');

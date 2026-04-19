@@ -542,9 +542,10 @@
                   <div class="stat-card"><span>QR check-in</span><strong>{{ activeCheckInSession() ? 'Đang mở' : 'Chưa mở' }}</strong></div>
                   <div class="stat-card"><span>QR check-out</span><strong>{{ activeCheckOutSession() ? 'Đang mở' : 'Chưa mở' }}</strong></div>
                 </div>
+                <div class="hint top-gap"><span>{{ qrActionHint() }}</span></div>
                 <div class="actions top-gap">
-                  <button type="button" (click)="quickCheckInWithActiveQr()">Check-in bằng QR</button>
-                  <button type="button" class="ghost" (click)="quickCheckOutWithActiveQr()">Check-out bằng QR</button>
+                  <button type="button" [disabled]="!canCheckInNow()" (click)="quickCheckInWithActiveQr()">Check-in bằng QR</button>
+                  <button type="button" class="ghost" [disabled]="!canCheckOutNow()" (click)="quickCheckOutWithActiveQr()">Check-out bằng QR</button>
                 </div>
                 <div class="hint top-gap">
                   @if (activeCheckInSession()) { <span class="badge muted">Check-in: {{ activeCheckInSession()!.title }}</span> }
@@ -580,7 +581,7 @@
                   <div class="stat-card actionable" (click)="setOperationalAttendanceView('NOT_CHECKED_OUT')"><span>Chưa check-out</span><strong>{{ dailyAttendanceOverview()?.summary?.notCheckedOut || 0 }}</strong></div>
                   <div class="stat-card actionable" (click)="setOperationalAttendanceView('LATE')"><span>Đi muộn</span><strong>{{ dailyAttendanceOverview()?.summary?.late || 0 }}</strong></div>
                 </div>
-                <div class="actions compact top-gap">
+                <div class="actions compact top-gap operational-filter-bar">
                   <button type="button" [class.ghost]="operationalAttendanceView() !== 'ALL'" (click)="setOperationalAttendanceView('ALL')">Tất cả</button>
                   <button type="button" [class.ghost]="operationalAttendanceView() !== 'NOT_CHECKED_IN'" (click)="setOperationalAttendanceView('NOT_CHECKED_IN')">Chưa check-in</button>
                   <button type="button" [class.ghost]="operationalAttendanceView() !== 'NOT_CHECKED_OUT'" (click)="setOperationalAttendanceView('NOT_CHECKED_OUT')">Chưa check-out</button>
