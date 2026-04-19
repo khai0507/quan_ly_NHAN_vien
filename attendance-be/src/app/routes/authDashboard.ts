@@ -3,12 +3,12 @@ import { randomBytes, randomInt } from 'node:crypto';
 import { Router } from 'express';
 
 import { authGuard, requireUser } from '../auth';
-import { loginWithRefreshToken, logoutRefreshSession, refreshAccessToken } from '../authService';
-import { assert } from '../errors';
+import { issueLoginTokensForUser, loginWithRefreshToken, logoutRefreshSession, refreshAccessToken } from '../authService';
+import { AppError, assert } from '../errors';
 import { appendAudit, buildDashboard, maskDeliveryTarget, nextId } from '../logic';
 import { sendOtpEmail } from '../mailer';
-import { hashPassword, assertPasswordPolicy } from '../passwordSecurity';
-import { AppStore } from '../types';
+import { assertPasswordPolicy, hashPassword } from '../passwordSecurity';
+import { AppStore, Employee, User } from '../types';
 import { ensurePositiveInteger, requiredBoolean, requiredString } from '../validation';
 
 function generateOtpCode(): string {
@@ -19,10 +19,94 @@ function isSessionExpired(expiresAt: string): boolean {
   return Date.parse(expiresAt) <= Date.now();
 }
 
+type VneidConfig = {
+  serviceCode: string;
+  environment: string;
+  clientId: string;
+  clientSecret: string;
+  redirectUri: string;
+  grantType: string;
+  authorizeUrl: string;
+  tokenUrl: string;
+  userInfoUrl: string;
+  logoutUrl: string;
+};
+
+type VneidTokenResponse = {
+  access_token: string;
+  refresh_token?: string;
+  token_type?: string;
+  expires_in?: number;
+  [key: string]: unknown;
+};
+
+type VneidUserInfo = {
+  accountType?: string;
+  citizenPid?: string;
+  orgPid?: string;
+  fullName?: string;
+  taxCode?: string;
+  email?: string;
+  phone?: string;
+  [key: string]: unknown;
+};
+
+function vneidConfigKey(serviceCode: string, environment: string) {
+  return `${serviceCode.trim().toLowerCase()}::${environment.trim().toLowerCase()}`;
+}
+
+function readVneidConfig(serviceCode: string, environment: string): VneidConfig | null {
+  const rawMap = process.env.VNEID_CONFIG_JSON?.trim();
+  if (rawMap) {
+    try {
+      const parsed = JSON.parse(rawMap) as Record<string, Partial<VneidConfig>>;
+      const candidate = parsed[vneidConfigKey(serviceCode, environment)] ?? parsed[serviceCode] ?? parsed.default;
+      if (candidate?.clientId && candidate.clientSecret && candidate.redirectUri) {
+        return {
+          serviceCode,
+          environment,
+          clientId: candidate.clientId,
+          clientSecret: candidate.clientSecret,
+          redirectUri: candidate.redirectUri,
+          grantType: candidate.grantType || 'authorization_code',
+          authorizeUrl: candidate.authorizeUrl || process.env.VNEID_AUTHORIZE_URL?.trim() || 'https://oidc.vneid.gov.vn/auth',
+          tokenUrl: candidate.tokenUrl || process.env.VNEID_TOKEN_URL?.trim() || 'https://oidc.vneid.gov.vn/token',
+          userInfoUrl: candidate.userInfoUrl || process.env.VNEID_USERINFO_URL?.trim() || 'https://oidc.vneid.gov.vn/userinfo',
+          logoutUrl: candidate.logoutUrl || process.env.VNEID_LOGOUT_URL?.trim() || 'https://oidc.vneid.gov.vn/logout'
+        };
+      }
+    } catch {
+      throw new AppError(500, 'VNEID_CONFIG_JSON is invalid JSON.');
+    }
+  }
+
+  const clientId = process.env.VNEID_CLIENT_ID?.trim();
+  const clientSecret = process.env.VNEID_CLIENT_SECRET?.trim();
+  const redirectUri = process.env.VNEID_REDIRECT_URI?.trim();
+  if (!clientId || !clientSecret || !redirectUri) return null;
+
+  return {
+    serviceCode,
+    environment,
+    clientId,
+    clientSecret,
+    redirectUri,
+    grantType: process.env.VNEID_GRANT_TYPE?.trim() || 'authorization_code',
+    authorizeUrl: process.env.VNEID_AUTHORIZE_URL?.trim() || 'https://oidc.vneid.gov.vn/auth',
+    tokenUrl: process.env.VNEID_TOKEN_URL?.trim() || 'https://oidc.vneid.gov.vn/token',
+    userInfoUrl: process.env.VNEID_USERINFO_URL?.trim() || 'https://oidc.vneid.gov.vn/userinfo',
+    logoutUrl: process.env.VNEID_LOGOUT_URL?.trim() || 'https://oidc.vneid.gov.vn/logout'
+  };
+}
+
 function buildVneidRedirectUrl(serviceCode: string, environment: string) {
-  const configuredRedirectUrl = process.env.VNEID_REDIRECT_URL?.trim();
-  if (configuredRedirectUrl) {
-    const url = new URL(configuredRedirectUrl);
+  const config = readVneidConfig(serviceCode, environment);
+  if (config) {
+    const url = new URL(config.authorizeUrl);
+    url.searchParams.set('client_id', config.clientId);
+    url.searchParams.set('redirect_uri', config.redirectUri);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('scope', 'openid profile');
     url.searchParams.set('serviceCode', serviceCode);
     url.searchParams.set('environment', environment);
     return {
@@ -35,10 +119,11 @@ function buildVneidRedirectUrl(serviceCode: string, environment: string) {
 
   const frontendBaseUrl = process.env.VNEID_FRONTEND_BASE_URL?.trim() || 'http://localhost:4200';
   const callbackUrl = new URL('/', frontendBaseUrl);
-  callbackUrl.searchParams.set('vneidMock', '1');
+  callbackUrl.searchParams.set('code', randomBytes(12).toString('hex'));
+  callbackUrl.searchParams.set('encrypt_key', randomBytes(16).toString('base64url'));
   callbackUrl.searchParams.set('serviceCode', serviceCode);
   callbackUrl.searchParams.set('environment', environment);
-  callbackUrl.searchParams.set('status', 'success');
+  callbackUrl.searchParams.set('vneidMock', '1');
 
   return {
     duongDan: callbackUrl.toString(),
@@ -47,6 +132,131 @@ function buildVneidRedirectUrl(serviceCode: string, environment: string) {
     mode: 'mock' as const,
     message: 'VNeID sandbox URL is not configured. Returning a local mock callback for demo flow.'
   };
+}
+
+async function parseJsonResponse(response: Response) {
+  const text = await response.text();
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    return text;
+  }
+}
+
+async function exchangeVneidCodeForToken(serviceCode: string, environment: string, code: string) {
+  const config = readVneidConfig(serviceCode, environment);
+  if (!config) {
+    return {
+      access_token: `mock_access_${code}`,
+      refresh_token: `mock_refresh_${code}`,
+      token_type: 'Bearer',
+      mock: true
+    } satisfies VneidTokenResponse & { mock: true };
+  }
+
+  const body = new URLSearchParams({
+    client_id: config.clientId,
+    client_secret: config.clientSecret,
+    code,
+    redirect_uri: config.redirectUri,
+    grant_type: config.grantType
+  });
+
+  const response = await fetch(config.tokenUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body
+  });
+  const payload = await parseJsonResponse(response);
+  if (!response.ok) {
+    throw new AppError(502, 'Lấy token VNeID thất bại.', payload);
+  }
+  return payload as VneidTokenResponse;
+}
+
+async function fetchVneidUserInfo(serviceCode: string, environment: string, accessToken: string) {
+  const config = readVneidConfig(serviceCode, environment);
+  if (!config) {
+    return {
+      accountType: '1',
+      citizenPid: process.env.VNEID_MOCK_CITIZEN_PID?.trim() || '079204999999',
+      fullName: process.env.VNEID_MOCK_FULL_NAME?.trim() || 'VNeID Demo User',
+      email: process.env.VNEID_MOCK_EMAIL?.trim() || 'vneid.demo@company.local',
+      phone: process.env.VNEID_MOCK_PHONE?.trim() || '0909999999'
+    } satisfies VneidUserInfo;
+  }
+
+  const response = await fetch(config.userInfoUrl, {
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json'
+    }
+  });
+  const payload = await parseJsonResponse(response);
+  if (!response.ok) {
+    throw new AppError(502, 'Lấy thông tin người dùng VNeID thất bại.', payload);
+  }
+  return payload as VneidUserInfo;
+}
+
+function resolveIdentityCode(userInfo: VneidUserInfo) {
+  const accountType = String(userInfo.accountType ?? '1');
+  return accountType === '2' ? String(userInfo.orgPid ?? '').trim() : String(userInfo.citizenPid ?? '').trim();
+}
+
+async function findOrCreateVneidAccount(store: AppStore, identityCode: string, userInfo: VneidUserInfo) {
+  const db = store.get();
+  const username = `vneid_${identityCode}`.toLowerCase();
+  const existing = db.users.find((item) => item.username === username);
+  if (existing) {
+    existing.fullName = String(userInfo.fullName || existing.fullName || username).trim();
+    return existing;
+  }
+
+  const activeDepartment = db.departments.find((item) => item.status === 'ACTIVE') ?? db.departments[0];
+  assert(activeDepartment, 409, 'Không có phòng ban khả dụng để tạo tài khoản VNeID.');
+
+  const employeeCode = `VNEID${String(nextId(db.employees)).padStart(4, '0')}`;
+  const employee: Employee = {
+    id: nextId(db.employees),
+    code: employeeCode,
+    fullName: String(userInfo.fullName || `VNeID ${identityCode}`).trim(),
+    dob: '1990-01-01',
+    hometown: 'Chưa cập nhật',
+    gender: 'OTHER',
+    email: String(userInfo.email || `${username}@vneid.local`).trim().toLowerCase(),
+    phone: String(userInfo.phone || '').trim(),
+    departmentId: activeDepartment.id,
+    position: 'VNeID User',
+    managerId: null,
+    status: 'ACTIVE'
+  };
+  db.employees.push(employee);
+
+  const generatedPassword = await hashPassword(randomBytes(24).toString('hex'));
+  const user: User = {
+    id: nextId(db.users),
+    username,
+    password: generatedPassword,
+    fullName: employee.fullName,
+    role: 'EMPLOYEE',
+    status: 'ACTIVE',
+    employeeId: employee.id,
+    failedLoginAttempts: 0,
+    lockoutUntil: null,
+    loginWindowStartedAt: null,
+    loginAttemptCount: 0
+  };
+  db.users.push(user);
+
+  appendAudit(db, null, 'ACCOUNT', user.id, 'VNEID_AUTO_PROVISION', `Provisioned local account ${user.username} from VNeID`, {
+    username: user.username,
+    employeeId: employee.id,
+    identityCode,
+    source: 'VNEID'
+  });
+  await store.save();
+  return user;
 }
 
 export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
@@ -84,6 +294,108 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
       success: true,
       data: buildVneidRedirectUrl(serviceCode, environment)
     });
+  });
+
+  router.get('/auth/:ma/duong-dan-dieu-huong', (req, res) => {
+    const serviceCode = requiredString(req.params.ma, 'ma');
+    const environment = typeof req.query.environment === 'string' ? req.query.environment : 'Dev';
+    res.json({
+      success: true,
+      data: buildVneidRedirectUrl(serviceCode, environment)
+    });
+  });
+
+  router.get('/auth/vneid/demo-callback', (req, res) => {
+    const redirectUri = requiredString(req.query.redirectUri, 'redirectUri');
+    const redirectUrl = new URL(redirectUri);
+    redirectUrl.searchParams.set('code', randomBytes(12).toString('hex'));
+    redirectUrl.searchParams.set('encrypt_key', randomBytes(16).toString('base64url'));
+    res.json({ success: true, data: redirectUrl.toString() });
+  });
+
+  router.post('/auth/vneid/login', async (req, res) => {
+    const serviceCode = requiredString(req.body.serviceCode ?? req.body.maDiemKetNoi ?? 'Vneid_Test', 'serviceCode');
+    const environment = requiredString(req.body.environment ?? 'Dev', 'environment');
+    const code = requiredString(req.body.code, 'code');
+
+    const token = await exchangeVneidCodeForToken(serviceCode, environment, code);
+    const accessToken = requiredString(token.access_token, 'access_token');
+    const userInfo = await fetchVneidUserInfo(serviceCode, environment, accessToken);
+    const identityCode = resolveIdentityCode(userInfo);
+    assert(identityCode, 400, 'Không lấy được mã định danh từ VNeID.');
+
+    const user = await findOrCreateVneidAccount(store, identityCode, userInfo);
+    const response = await issueLoginTokensForUser(store, user, jwtSecret, {
+      auditAction: 'LOGIN_VNEID',
+      auditSummary: `User ${user.username} logged in via VNeID`,
+      metadata: {
+        identityCode,
+        serviceCode,
+        environment,
+        vneidAccountType: userInfo.accountType ?? null,
+        source: 'VNEID'
+      }
+    });
+
+    res.json({
+      ...response,
+      vneidProfile: userInfo,
+      vneidToken: {
+        access_token: accessToken,
+        refresh_token: token.refresh_token ?? null,
+        token_type: token.token_type ?? 'Bearer'
+      }
+    });
+  });
+
+  router.post('/auth/vneid/dang-nhap', async (req, res) => {
+    const serviceCode = requiredString(req.body.serviceCode ?? req.body.maDiemKetNoi ?? 'Vneid_Test', 'serviceCode');
+    const environment = requiredString(req.body.environment ?? 'Dev', 'environment');
+    const code = requiredString(req.body.code, 'code');
+
+    const token = await exchangeVneidCodeForToken(serviceCode, environment, code);
+    const accessToken = requiredString(token.access_token, 'access_token');
+    const userInfo = await fetchVneidUserInfo(serviceCode, environment, accessToken);
+    const identityCode = resolveIdentityCode(userInfo);
+    assert(identityCode, 400, 'Không lấy được mã định danh từ VNeID.');
+
+    const user = await findOrCreateVneidAccount(store, identityCode, userInfo);
+    const response = await issueLoginTokensForUser(store, user, jwtSecret, {
+      auditAction: 'LOGIN_VNEID',
+      auditSummary: `User ${user.username} logged in via VNeID`,
+      metadata: {
+        identityCode,
+        serviceCode,
+        environment,
+        vneidAccountType: userInfo.accountType ?? null,
+        source: 'VNEID'
+      }
+    });
+
+    res.json({
+      ...response,
+      vneidProfile: userInfo,
+      vneidToken: {
+        access_token: accessToken,
+        refresh_token: token.refresh_token ?? null,
+        token_type: token.token_type ?? 'Bearer'
+      }
+    });
+  });
+
+  router.get('/auth/vneid/url-dang-xuat', authGuard(jwtSecret), (req, res) => {
+    const redirectUri = requiredString(req.query.redirectUri, 'redirectUri');
+    const serviceCode = typeof req.query.serviceCode === 'string' ? req.query.serviceCode : 'Vneid_Test';
+    const environment = typeof req.query.environment === 'string' ? req.query.environment : 'Dev';
+    const config = readVneidConfig(serviceCode, environment);
+    if (!config) {
+      res.json({ success: true, data: `${redirectUri}${redirectUri.includes('?') ? '&' : '?'}vneidLogout=1` });
+      return;
+    }
+    const url = new URL(config.logoutUrl);
+    url.searchParams.set('client_id', config.clientId);
+    url.searchParams.set('redirect_uri', redirectUri);
+    res.json({ success: true, data: url.toString() });
   });
 
   router.post('/auth/forgot-password', async (req, res) => {

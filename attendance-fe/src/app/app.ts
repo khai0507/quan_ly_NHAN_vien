@@ -801,23 +801,44 @@ export class App {
     if (typeof window === 'undefined') return;
 
     const url = new URL(window.location.href);
-    if (url.searchParams.get('vneidMock') !== '1') return;
+    const code = url.searchParams.get('code');
+    const encryptKey = url.searchParams.get('encrypt_key');
+    if (!code) return;
 
     const serviceCode = url.searchParams.get('serviceCode') || 'Vneid_Test';
     const environment = url.searchParams.get('environment') || 'Dev';
-    const status = url.searchParams.get('status') || 'success';
+    this.completeVneidLogin({ code, encryptKey, serviceCode, environment, url });
+  }
 
-    if (status === 'success') {
-      this.showSuccess(`Đã chuyển về từ luồng VNeID mô phỏng (${serviceCode} / ${environment}). Backend hiện đã có endpoint redirect, có thể cấu hình URL VNeID thật sau.`);
-    } else {
-      this.showError('Luồng VNeID mô phỏng không thành công.');
-    }
+  private completeVneidLogin(params: { code: string; encryptKey: string | null; serviceCode: string; environment: string; url: URL }) {
+    this.clearMessages();
+    this.loading.set(true);
 
-    url.searchParams.delete('vneidMock');
-    url.searchParams.delete('serviceCode');
-    url.searchParams.delete('environment');
-    url.searchParams.delete('status');
-    window.history.replaceState({}, document.title, `${url.pathname}${url.search}${url.hash}`);
+    this.http.post<LoginResponse & { vneidProfile?: unknown }>(`${this.apiBase}/auth/vneid/login`, {
+      code: params.code,
+      encrypt_key: params.encryptKey,
+      serviceCode: params.serviceCode,
+      environment: params.environment
+    }).subscribe({
+      next: (response) => {
+        this.authScreen.set('login');
+        this.applyAuthSession(response, response.demoAccounts ?? []);
+        this.showSuccess(`Đăng nhập VNeID thành công (${params.serviceCode} / ${params.environment}).`);
+        this.loading.set(false);
+        params.url.searchParams.delete('code');
+        params.url.searchParams.delete('encrypt_key');
+        params.url.searchParams.delete('serviceCode');
+        params.url.searchParams.delete('environment');
+        params.url.searchParams.delete('vneidMock');
+        window.history.replaceState({}, document.title, `${params.url.pathname}${params.url.search}${params.url.hash}`);
+        this.ensureActiveTabAllowed();
+        this.loadAll();
+      },
+      error: (error) => {
+        this.showError(error.error?.message || 'Đăng nhập VNeID thất bại.');
+        this.loading.set(false);
+      }
+    });
   }
 
   private validateEmployeeForm() {

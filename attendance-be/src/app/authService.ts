@@ -154,6 +154,32 @@ function clearLoginFailures(user: User) {
   user.lockoutUntil = null;
 }
 
+export async function issueLoginTokensForUser(store: AppStore, user: User, jwtSecret: string, options?: { auditAction?: string; auditSummary?: string; metadata?: Record<string, unknown> }) {
+  const db = store.get();
+  revokeExpiredSessions(db);
+  assert(user.status === 'ACTIVE', 403, 'Account is inactive.');
+  clearLoginFailures(user);
+
+  const { session, refreshToken } = createRefreshSession(db, user, jwtSecret);
+  const authUser = responseUser(user);
+
+  appendAudit(db, authUser, 'AUTH', user.id, options?.auditAction ?? 'LOGIN', options?.auditSummary ?? `User ${user.username} logged in`, {
+    username: user.username,
+    refreshSessionId: session.id,
+    activeRefreshSessions: activeRefreshSessions(db, user.id).length,
+    ...(options?.metadata ?? {})
+  });
+  await store.save();
+
+  return {
+    accessToken: signAccessToken(user, jwtSecret),
+    refreshToken,
+    user: authUser,
+    refreshSession: sanitizeRefreshSession(session),
+    demoAccounts: db.users.map((item) => ({ username: item.username, role: item.role, password: isPasswordHash(item.password) ? 'Use current assigned password' : item.password, status: item.status }))
+  };
+}
+
 export async function loginWithRefreshToken(store: AppStore, username: string, password: string, jwtSecret: string) {
   const db = store.get();
   revokeExpiredSessions(db);
@@ -197,26 +223,15 @@ export async function loginWithRefreshToken(store: AppStore, username: string, p
 
   clearLoginFailures(user);
 
-  const { session, refreshToken } = createRefreshSession(db, user, jwtSecret);
-  const authUser = responseUser(user);
-
-  appendAudit(db, authUser, 'AUTH', user.id, 'LOGIN', `User ${user.username} logged in`, {
-    username: user.username,
-    refreshSessionId: session.id,
-    activeRefreshSessions: activeRefreshSessions(db, user.id).length,
-    passwordMigration: passwordCheck.needsMigration ? 'LEGACY_PLAINTEXT_TO_SCRYPT' : 'NONE',
-    rateLimitWindowStartedAt: user.loginWindowStartedAt,
-    rateLimitAttemptCount: user.loginAttemptCount
+  return issueLoginTokensForUser(store, user, jwtSecret, {
+    auditAction: 'LOGIN',
+    auditSummary: `User ${user.username} logged in`,
+    metadata: {
+      passwordMigration: passwordCheck.needsMigration ? 'LEGACY_PLAINTEXT_TO_SCRYPT' : 'NONE',
+      rateLimitWindowStartedAt: user.loginWindowStartedAt,
+      rateLimitAttemptCount: user.loginAttemptCount
+    }
   });
-  await store.save();
-
-  return {
-    accessToken: signAccessToken(user, jwtSecret),
-    refreshToken,
-    user: authUser,
-    refreshSession: sanitizeRefreshSession(session),
-    demoAccounts: db.users.map((item) => ({ username: item.username, role: item.role, password: isPasswordHash(item.password) ? 'Use current assigned password' : item.password, status: item.status }))
-  };
 }
 
 export async function refreshAccessToken(store: AppStore, refreshToken: string, jwtSecret: string) {
