@@ -159,6 +159,17 @@ export class App {
   protected readonly activeCheckInSession = computed(() => this.activeQrSessions().find((item) => item.mode === 'CHECK_IN') ?? null);
   protected readonly activeCheckOutSession = computed(() => this.activeQrSessions().find((item) => item.mode === 'CHECK_OUT') ?? null);
   protected readonly todayAttendanceItems = computed(() => this.dailyAttendanceOverview()?.items ?? []);
+  protected readonly todayQueueNotCheckedIn = computed(() => this.todayAttendanceItems().filter((item) => !item.checkedIn));
+  protected readonly todayQueueNotCheckedOut = computed(() => this.todayAttendanceItems().filter((item) => item.checkedIn && !item.checkedOut));
+  protected readonly todayQueueLate = computed(() => this.todayAttendanceItems().filter((item) => item.attendanceStatus === 'LATE'));
+  protected readonly operationalAttendanceView = signal<'ALL' | 'NOT_CHECKED_IN' | 'NOT_CHECKED_OUT' | 'LATE'>('ALL');
+  protected readonly visibleOperationalAttendanceItems = computed(() => {
+    const mode = this.operationalAttendanceView();
+    if (mode === 'NOT_CHECKED_IN') return this.todayQueueNotCheckedIn();
+    if (mode === 'NOT_CHECKED_OUT') return this.todayQueueNotCheckedOut();
+    if (mode === 'LATE') return this.todayQueueLate();
+    return this.todayAttendanceItems();
+  });
   protected readonly myTodayAttendance = computed(() => {
     const employeeId = this.currentUser()?.employeeId;
     if (!employeeId) return null;
@@ -649,6 +660,9 @@ export class App {
   }
   protected overviewAttendanceStateLabel(state: 'NOT_CHECKED_IN' | 'CHECKED_IN' | 'CHECKED_OUT') {
     return state === 'NOT_CHECKED_IN' ? 'Chưa check-in' : state === 'CHECKED_IN' ? 'Đã check-in' : 'Đã check-out';
+  }
+  protected setOperationalAttendanceView(view: 'ALL' | 'NOT_CHECKED_IN' | 'NOT_CHECKED_OUT' | 'LATE') {
+    this.operationalAttendanceView.set(view);
   }
   protected attendanceStatusClass(status: Attendance['status']) {
     return status === 'ON_TIME' ? 'badge success' : status === 'LATE' ? 'badge warning' : 'badge danger';

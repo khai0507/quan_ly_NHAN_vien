@@ -574,14 +574,28 @@
                 </div>
                 <div class="stats-grid compact-grid">
                   <div class="stat-card"><span>Tổng nhân sự</span><strong>{{ dailyAttendanceOverview()?.summary?.totalEmployees || 0 }}</strong></div>
-                  <div class="stat-card"><span>Đã check-in</span><strong>{{ dailyAttendanceOverview()?.summary?.checkedIn || 0 }}</strong></div>
-                  <div class="stat-card"><span>Chưa check-in</span><strong>{{ dailyAttendanceOverview()?.summary?.notCheckedIn || 0 }}</strong></div>
-                  <div class="stat-card"><span>Đã check-out</span><strong>{{ dailyAttendanceOverview()?.summary?.checkedOut || 0 }}</strong></div>
-                  <div class="stat-card"><span>Chưa check-out</span><strong>{{ dailyAttendanceOverview()?.summary?.notCheckedOut || 0 }}</strong></div>
-                  <div class="stat-card"><span>Đi muộn</span><strong>{{ dailyAttendanceOverview()?.summary?.late || 0 }}</strong></div>
+                  <div class="stat-card actionable" (click)="setOperationalAttendanceView('ALL')"><span>Đã check-in</span><strong>{{ dailyAttendanceOverview()?.summary?.checkedIn || 0 }}</strong></div>
+                  <div class="stat-card actionable" (click)="setOperationalAttendanceView('NOT_CHECKED_IN')"><span>Chưa check-in</span><strong>{{ dailyAttendanceOverview()?.summary?.notCheckedIn || 0 }}</strong></div>
+                  <div class="stat-card actionable" (click)="setOperationalAttendanceView('ALL')"><span>Đã check-out</span><strong>{{ dailyAttendanceOverview()?.summary?.checkedOut || 0 }}</strong></div>
+                  <div class="stat-card actionable" (click)="setOperationalAttendanceView('NOT_CHECKED_OUT')"><span>Chưa check-out</span><strong>{{ dailyAttendanceOverview()?.summary?.notCheckedOut || 0 }}</strong></div>
+                  <div class="stat-card actionable" (click)="setOperationalAttendanceView('LATE')"><span>Đi muộn</span><strong>{{ dailyAttendanceOverview()?.summary?.late || 0 }}</strong></div>
                 </div>
-                @if (todayAttendanceItems().length) {
-                  <div class="table-wrap top-gap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ca</th><th>Check-in</th><th>Check-out</th><th>Trạng thái hôm nay</th><th>Kết quả công</th></tr></thead><tbody>@for (item of todayAttendanceItems(); track item.employeeId) { <tr><td>{{ item.employeeName }}</td><td>{{ item.departmentName || '-' }}</td><td>{{ item.shiftName || '-' }}</td><td>{{ item.checkIn || '-' }}</td><td>{{ item.checkOut || '-' }}</td><td><span class="badge muted">{{ overviewAttendanceStateLabel(item.attendanceState) }}</span></td><td><span class="badge muted">{{ item.attendanceStatus ? attendanceStatusLabel(item.attendanceStatus) : '-' }}</span></td></tr> }</tbody></table></div>
+                <div class="actions compact top-gap">
+                  <button type="button" [class.ghost]="operationalAttendanceView() !== 'ALL'" (click)="setOperationalAttendanceView('ALL')">Tất cả</button>
+                  <button type="button" [class.ghost]="operationalAttendanceView() !== 'NOT_CHECKED_IN'" (click)="setOperationalAttendanceView('NOT_CHECKED_IN')">Chưa check-in</button>
+                  <button type="button" [class.ghost]="operationalAttendanceView() !== 'NOT_CHECKED_OUT'" (click)="setOperationalAttendanceView('NOT_CHECKED_OUT')">Chưa check-out</button>
+                  <button type="button" [class.ghost]="operationalAttendanceView() !== 'LATE'" (click)="setOperationalAttendanceView('LATE')">Đi muộn</button>
+                </div>
+                <div class="hint top-gap">
+                  @if (operationalAttendanceView() === 'NOT_CHECKED_IN') { <span>Đang hiển thị danh sách nhân sự chưa vào ca.</span> }
+                  @else if (operationalAttendanceView() === 'NOT_CHECKED_OUT') { <span>Đang hiển thị danh sách đã vào ca nhưng chưa ra ca.</span> }
+                  @else if (operationalAttendanceView() === 'LATE') { <span>Đang hiển thị danh sách đi muộn trong ngày.</span> }
+                  @else { <span>Đang hiển thị toàn bộ tình hình chấm công trong ngày.</span> }
+                </div>
+                @if (visibleOperationalAttendanceItems().length) {
+                  <div class="table-wrap top-gap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ca</th><th>Check-in</th><th>Check-out</th><th>Trạng thái hôm nay</th><th>Kết quả công</th></tr></thead><tbody>@for (item of visibleOperationalAttendanceItems(); track item.employeeId) { <tr><td>{{ item.employeeName }}</td><td>{{ item.departmentName || '-' }}</td><td>{{ item.shiftName || '-' }}</td><td>{{ item.checkIn || '-' }}</td><td>{{ item.checkOut || '-' }}</td><td><span class="badge muted">{{ overviewAttendanceStateLabel(item.attendanceState) }}</span></td><td><span class="badge muted">{{ item.attendanceStatus ? attendanceStatusLabel(item.attendanceStatus) : '-' }}</span></td></tr> }</tbody></table></div>
+                } @else {
+                  <div class="empty-state compact top-gap"><strong>Không có nhân sự phù hợp</strong><span>Bộ lọc vận hành hiện tại không có ai cần xử lý.</span></div>
                 }
               </div>
             }
