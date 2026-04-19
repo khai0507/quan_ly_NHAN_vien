@@ -19,6 +19,36 @@ function isSessionExpired(expiresAt: string): boolean {
   return Date.parse(expiresAt) <= Date.now();
 }
 
+function buildVneidRedirectUrl(serviceCode: string, environment: string) {
+  const configuredRedirectUrl = process.env.VNEID_REDIRECT_URL?.trim();
+  if (configuredRedirectUrl) {
+    const url = new URL(configuredRedirectUrl);
+    url.searchParams.set('serviceCode', serviceCode);
+    url.searchParams.set('environment', environment);
+    return {
+      duongDan: url.toString(),
+      serviceCode,
+      environment,
+      mode: 'configured' as const
+    };
+  }
+
+  const frontendBaseUrl = process.env.VNEID_FRONTEND_BASE_URL?.trim() || 'http://localhost:4200';
+  const callbackUrl = new URL('/', frontendBaseUrl);
+  callbackUrl.searchParams.set('vneidMock', '1');
+  callbackUrl.searchParams.set('serviceCode', serviceCode);
+  callbackUrl.searchParams.set('environment', environment);
+  callbackUrl.searchParams.set('status', 'success');
+
+  return {
+    duongDan: callbackUrl.toString(),
+    serviceCode,
+    environment,
+    mode: 'mock' as const,
+    message: 'VNeID sandbox URL is not configured. Returning a local mock callback for demo flow.'
+  };
+}
+
 export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
   const router = Router();
 
@@ -45,6 +75,15 @@ export function createAuthDashboardRouter(store: AppStore, jwtSecret: string) {
     const allDevices = req.body.allDevices === undefined ? false : requiredBoolean(req.body.allDevices, 'allDevices');
     const response = await logoutRefreshSession(store, refreshToken, allDevices, jwtSecret, null);
     res.json(response);
+  });
+
+  router.post('/auth/vneid/url-redirect', (req, res) => {
+    const serviceCode = requiredString(req.body.serviceCode, 'serviceCode');
+    const environment = requiredString(req.body.environment, 'environment');
+    res.json({
+      success: true,
+      data: buildVneidRedirectUrl(serviceCode, environment)
+    });
   });
 
   router.post('/auth/forgot-password', async (req, res) => {

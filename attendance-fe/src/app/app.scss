@@ -22,6 +22,9 @@
 }
 
 .shell.auth-shell-active {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   background:
     radial-gradient(circle at top left, rgba(255, 255, 255, 0.12), transparent 24%),
     radial-gradient(circle at bottom right, rgba(127, 29, 29, 0.34), transparent 28%),
@@ -29,6 +32,10 @@
     linear-gradient(-45deg, rgba(255, 255, 255, 0.04) 12.5%, transparent 12.5%, transparent 50%, rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0.04) 62.5%, transparent 62.5%, transparent),
     linear-gradient(180deg, #8f1219 0%, #b41922 42%, #7b0f16 100%);
   background-size: auto, auto, 48px 48px, 48px 48px, auto;
+}
+
+.shell.auth-shell-active .topbar {
+  display: none;
 }
 
 .shell.modal-active {
