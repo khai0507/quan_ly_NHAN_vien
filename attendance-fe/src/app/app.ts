@@ -156,7 +156,14 @@ export class App {
   protected readonly isQrManager = computed(() => ['ADMIN', 'HR'].includes(this.currentUser()?.role ?? ''));
   protected readonly canUseQrAttendance = computed(() => !!this.currentUser()?.employeeId);
   protected readonly activeQrSessions = computed(() => this.qrAttendanceSessions().filter((item) => item.status === 'ACTIVE'));
+  protected readonly activeCheckInSession = computed(() => this.activeQrSessions().find((item) => item.mode === 'CHECK_IN') ?? null);
+  protected readonly activeCheckOutSession = computed(() => this.activeQrSessions().find((item) => item.mode === 'CHECK_OUT') ?? null);
   protected readonly todayAttendanceItems = computed(() => this.dailyAttendanceOverview()?.items ?? []);
+  protected readonly myTodayAttendance = computed(() => {
+    const employeeId = this.currentUser()?.employeeId;
+    if (!employeeId) return null;
+    return this.todayAttendanceItems().find((item) => item.employeeId === employeeId) ?? null;
+  });
   protected readonly isAnyModalOpen = computed(() => [
     this.accountModalOpen(),
     this.employeeModalOpen(),
@@ -555,14 +562,21 @@ export class App {
     });
   }
 
-  protected quickCheckInWithActiveQr() {
-    const session = this.activeQrSessions().find((item) => item.mode === 'CHECK_IN') ?? this.activeQrSessions()[0] ?? null;
+  protected useQrSession(session: QrAttendanceSession | null, fallbackMessage: string) {
     if (!session) {
-      this.showError('Hiện chưa có QR chấm công đang hoạt động.');
+      this.showError(fallbackMessage);
       return;
     }
     this.qrScanForm.token = session.token;
     this.submitQrAttendance();
+  }
+
+  protected quickCheckInWithActiveQr() {
+    this.useQrSession(this.activeCheckInSession(), 'Hiện chưa có QR check-in đang hoạt động.');
+  }
+
+  protected quickCheckOutWithActiveQr() {
+    this.useQrSession(this.activeCheckOutSession(), 'Hiện chưa có QR check-out đang hoạt động.');
   }
 
   protected saveAccount() {
@@ -625,6 +639,16 @@ export class App {
 
   protected attendanceStatusLabel(status: Attendance['status']) {
     return status === 'ON_TIME' ? 'Đúng giờ' : status === 'LATE' ? 'Đi muộn' : 'Thiếu dữ liệu';
+  }
+  protected myAttendanceStateLabel() {
+    const item = this.myTodayAttendance();
+    if (!item) return 'Hôm nay chưa có bản ghi chấm công';
+    if (!item.checkedIn) return 'Bạn chưa check-in';
+    if (!item.checkedOut) return 'Bạn đã check-in, chưa check-out';
+    return 'Bạn đã hoàn tất check-in và check-out';
+  }
+  protected overviewAttendanceStateLabel(state: 'NOT_CHECKED_IN' | 'CHECKED_IN' | 'CHECKED_OUT') {
+    return state === 'NOT_CHECKED_IN' ? 'Chưa check-in' : state === 'CHECKED_IN' ? 'Đã check-in' : 'Đã check-out';
   }
   protected attendanceStatusClass(status: Attendance['status']) {
     return status === 'ON_TIME' ? 'badge success' : status === 'LATE' ? 'badge warning' : 'badge danger';

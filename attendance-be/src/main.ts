@@ -7,7 +7,8 @@ import { createStore } from './app/store';
 
 const port = Number(process.env.PORT || 3000);
 const jwtSecret = process.env.JWT_SECRET || 'attendance-secret';
-const qrAutoCreateHour = Number(process.env.QR_AUTO_CREATE_HOUR || 7);
+const qrAutoCheckInHour = Number(process.env.QR_AUTO_CHECKIN_HOUR || 7);
+const qrAutoCheckOutHour = Number(process.env.QR_AUTO_CHECKOUT_HOUR || 17);
 
 process.on('unhandledRejection', (error) => {
   console.error('[runtime] Unhandled promise rejection', error);
@@ -19,12 +20,24 @@ process.on('uncaughtException', (error) => {
 
 function currentLocalDateParts() {
   const now = new Date();
-  const local = new Date(now.getTime() - now.getTimezoneOffset() * 60000);
+  const formatter = new Intl.DateTimeFormat('sv-SE', {
+    timeZone: 'Asia/Bangkok',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    hourCycle: 'h23'
+  });
+  const parts = Object.fromEntries(formatter.formatToParts(now).filter((part) => part.type !== 'literal').map((part) => [part.type, part.value]));
   return {
     now,
-    workDate: local.toISOString().slice(0, 10),
-    currentHour: local.getHours()
+    workDate: `${parts.year}-${parts.month}-${parts.day}`,
+    currentHour: Number(parts.hour)
   };
+}
+
+function nextSessionId(sessions: { id: number }[]) {
+  return sessions.reduce((max, item) => Math.max(max, item.id), 0) + 1;
 }
 
 async function ensureDailyQrSession(store: Awaited<ReturnType<typeof createStore>>) {
@@ -32,34 +45,63 @@ async function ensureDailyQrSession(store: Awaited<ReturnType<typeof createStore
   db.qrAttendanceSessions ??= [];
   const { now, workDate, currentHour } = currentLocalDateParts();
   const nowIso = now.toISOString();
+  let changed = false;
 
   for (const session of db.qrAttendanceSessions) {
     if (session.status === 'ACTIVE' && session.expiresAt < nowIso) {
       session.status = 'EXPIRED';
+      changed = true;
+      continue;
+    }
+
+    if (session.createdBy === 'system-auto' && session.workDate === workDate && session.mode === 'CHECK_OUT' && currentHour < qrAutoCheckOutHour && session.status === 'ACTIVE') {
+      session.status = 'CLOSED';
+      changed = true;
     }
   }
 
-  const alreadyExists = db.qrAttendanceSessions.some(
-    (session) => session.workDate === workDate && session.mode === 'CHECK_IN' && session.createdBy === 'system-auto' && session.status !== 'CLOSED'
-  );
-
-  if (!alreadyExists && currentHour >= qrAutoCreateHour) {
-    db.qrAttendanceSessions.push({
-      id: (db.qrAttendanceSessions.length ? db.qrAttendanceSessions[db.qrAttendanceSessions.length - 1].id : 0) + 1,
-      token: crypto.randomBytes(8).toString('hex').toUpperCase(),
+  const autoDefinitions = [
+    {
+      mode: 'CHECK_IN' as const,
+      hour: qrAutoCheckInHour,
       title: `QR check-in toàn công ty ${workDate}`,
-      workDate,
-      shiftId: null,
-      mode: 'CHECK_IN',
-      status: 'ACTIVE',
-      expiresAt: `${workDate}T23:59:59.000Z`,
-      createdAt: nowIso,
-      createdBy: 'system-auto',
-      note: `Tự động sinh lúc ${qrAutoCreateHour}h sáng cho toàn công ty`
-    });
-    await store.save();
-    console.log(`[QR] Auto-created daily company QR check-in for ${workDate}`);
-  } else if (db.qrAttendanceSessions.some((session) => session.status === 'EXPIRED')) {
+      note: `Tự động sinh lúc ${qrAutoCheckInHour}h sáng cho toàn công ty`,
+      logLabel: 'check-in'
+    },
+    {
+      mode: 'CHECK_OUT' as const,
+      hour: qrAutoCheckOutHour,
+      title: `QR check-out toàn công ty ${workDate}`,
+      note: `Tự động sinh lúc ${qrAutoCheckOutHour}h cho toàn công ty`,
+      logLabel: 'check-out'
+    }
+  ];
+
+  for (const definition of autoDefinitions) {
+    const alreadyExists = db.qrAttendanceSessions.some(
+      (session) => session.workDate === workDate && session.mode === definition.mode && session.createdBy === 'system-auto' && session.status !== 'CLOSED'
+    );
+
+    if (!alreadyExists && currentHour >= definition.hour) {
+      db.qrAttendanceSessions.push({
+        id: nextSessionId(db.qrAttendanceSessions),
+        token: crypto.randomBytes(8).toString('hex').toUpperCase(),
+        title: definition.title,
+        workDate,
+        shiftId: null,
+        mode: definition.mode,
+        status: 'ACTIVE',
+        expiresAt: `${workDate}T23:59:59.000Z`,
+        createdAt: nowIso,
+        createdBy: 'system-auto',
+        note: definition.note
+      });
+      changed = true;
+      console.log(`[QR] Auto-created daily company QR ${definition.logLabel} for ${workDate}`);
+    }
+  }
+
+  if (changed) {
     await store.save();
   }
 }

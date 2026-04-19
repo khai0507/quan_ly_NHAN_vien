@@ -72,7 +72,9 @@ function buildDailyAttendanceOverview(db: Database, scopedEmployeeIds: number[],
     const department = db.departments.find((item) => item.id === employee.departmentId) ?? null;
     const schedule = schedulesOnDate.find((item) => item.employeeId === employee.id) ?? null;
     const shift = schedule ? db.shifts.find((item) => item.id === schedule.shiftId) ?? null : null;
-    const attendanceState = attendance?.checkIn ? 'PRESENT' : 'ABSENT';
+    const checkedIn = Boolean(attendance?.checkIn);
+    const checkedOut = Boolean(attendance?.checkOut);
+    const attendanceState = checkedIn ? (checkedOut ? 'CHECKED_OUT' : 'CHECKED_IN') : 'NOT_CHECKED_IN';
 
     return {
       employeeId: employee.id,
@@ -86,16 +88,23 @@ function buildDailyAttendanceOverview(db: Database, scopedEmployeeIds: number[],
       checkOut: attendance?.checkOut ?? null,
       attendanceStatus: attendance?.status ?? null,
       attendanceState,
+      checkedIn,
+      checkedOut,
       source: attendance?.source ?? null
     };
   });
+
+  const checkedInCount = items.filter((item) => item.checkedIn).length;
+  const checkedOutCount = items.filter((item) => item.checkedOut).length;
 
   return {
     workDate,
     summary: {
       totalEmployees: items.length,
-      present: items.filter((item) => item.attendanceState === 'PRESENT').length,
-      absent: items.filter((item) => item.attendanceState === 'ABSENT').length,
+      checkedIn: checkedInCount,
+      notCheckedIn: items.length - checkedInCount,
+      checkedOut: checkedOutCount,
+      notCheckedOut: checkedInCount - checkedOutCount,
       late: items.filter((item) => item.attendanceStatus === 'LATE').length,
       incomplete: items.filter((item) => item.attendanceStatus === 'INCOMPLETE').length
     },

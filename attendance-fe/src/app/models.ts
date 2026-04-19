@@ -181,7 +181,9 @@ export type DailyAttendanceOverviewItem = {
   checkIn: string | null;
   checkOut: string | null;
   attendanceStatus: AttendanceStatus | null;
-  attendanceState: 'PRESENT' | 'ABSENT';
+  attendanceState: 'NOT_CHECKED_IN' | 'CHECKED_IN' | 'CHECKED_OUT';
+  checkedIn: boolean;
+  checkedOut: boolean;
   source: AttendanceSource | null;
 };
 
@@ -189,8 +191,10 @@ export type DailyAttendanceOverviewResponse = {
   workDate: string;
   summary: {
     totalEmployees: number;
-    present: number;
-    absent: number;
+    checkedIn: number;
+    notCheckedIn: number;
+    checkedOut: number;
+    notCheckedOut: number;
     late: number;
     incomplete: number;
   };

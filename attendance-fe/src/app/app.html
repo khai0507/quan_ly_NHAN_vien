@@ -533,26 +533,34 @@
               <div class="toolbar-card top-gap">
                 <div class="toolbar-head">
                   <div>
-                    <h3>QR chấm công hôm nay</h3>
-                    <p>Nếu hệ thống đã tự sinh QR lúc 7h, nhân viên có thể bấm chấm công ngay hoặc nhập token thủ công.</p>
+                    <h3>Chấm công QR hôm nay</h3>
+                    <p>Nhân viên chỉ cần bấm đúng nút check-in hoặc check-out. Không cần nhớ token trong luồng bình thường.</p>
                   </div>
                 </div>
-                @if (activeQrSessions().length) {
-                  <div class="actions compact">
-                    <button type="button" (click)="quickCheckInWithActiveQr()">Chấm công ngay bằng QR đang hoạt động</button>
-                  </div>
-                  <div class="hint top-gap">Phiên đang hoạt động: @for (session of activeQrSessions(); track session.id) { <span class="badge muted">{{ session.title }} · {{ session.token }}</span> }</div>
-                } @else {
-                  <div class="empty-state compact top-gap"><strong>Chưa có QR hoạt động</strong><span>Hệ thống sẽ tự sinh QR check-in hàng ngày lúc 7h sáng.</span></div>
-                }
-                <div class="form-grid no-margin top-gap">
-                  <label>Mã QR / nội dung QR
-                    <input [(ngModel)]="qrScanForm.token" placeholder="Dán token hoặc nội dung QR vào đây" />
-                  </label>
+                <div class="stats-grid compact-grid">
+                  <div class="stat-card"><span>Trạng thái của bạn</span><strong>{{ myAttendanceStateLabel() }}</strong></div>
+                  <div class="stat-card"><span>QR check-in</span><strong>{{ activeCheckInSession() ? 'Đang mở' : 'Chưa mở' }}</strong></div>
+                  <div class="stat-card"><span>QR check-out</span><strong>{{ activeCheckOutSession() ? 'Đang mở' : 'Chưa mở' }}</strong></div>
                 </div>
                 <div class="actions top-gap">
-                  <button type="button" (click)="submitQrAttendance()">Xác nhận chấm công bằng QR</button>
+                  <button type="button" (click)="quickCheckInWithActiveQr()">Check-in bằng QR</button>
+                  <button type="button" class="ghost" (click)="quickCheckOutWithActiveQr()">Check-out bằng QR</button>
                 </div>
+                <div class="hint top-gap">
+                  @if (activeCheckInSession()) { <span class="badge muted">Check-in: {{ activeCheckInSession()!.title }}</span> }
+                  @if (activeCheckOutSession()) { <span class="badge muted">Check-out: {{ activeCheckOutSession()!.title }}</span> }
+                </div>
+                <details class="top-gap">
+                  <summary>Quét thủ công / dán token nếu cần</summary>
+                  <div class="form-grid no-margin top-gap">
+                    <label>Mã QR / nội dung QR
+                      <input [(ngModel)]="qrScanForm.token" placeholder="Dán token hoặc nội dung QR vào đây" />
+                    </label>
+                  </div>
+                  <div class="actions top-gap">
+                    <button type="button" (click)="submitQrAttendance()">Xác nhận bằng token</button>
+                  </div>
+                </details>
               </div>
             }
 
@@ -560,18 +568,20 @@
               <div class="toolbar-card top-gap">
                 <div class="toolbar-head">
                   <div>
-                    <h3>Tổng quan chấm công ngày {{ dailyAttendanceOverview()?.workDate }}</h3>
-                    <p>Theo dõi nhanh ai đã đi làm, ai chưa chấm công và ai đi muộn.</p>
+                    <h3>Bảng theo dõi chấm công ngày {{ dailyAttendanceOverview()?.workDate }}</h3>
+                    <p>HR/Admin nhìn nhanh được ai chưa check-in, ai đã check-in nhưng chưa check-out, và ai đi muộn.</p>
                   </div>
                 </div>
                 <div class="stats-grid compact-grid">
-                  <div class="stat-card"><span>Tổng cần chấm</span><strong>{{ dailyAttendanceOverview()?.summary?.totalEmployees || 0 }}</strong></div>
-                  <div class="stat-card"><span>Đã đi</span><strong>{{ dailyAttendanceOverview()?.summary?.present || 0 }}</strong></div>
-                  <div class="stat-card"><span>Chưa đi</span><strong>{{ dailyAttendanceOverview()?.summary?.absent || 0 }}</strong></div>
+                  <div class="stat-card"><span>Tổng nhân sự</span><strong>{{ dailyAttendanceOverview()?.summary?.totalEmployees || 0 }}</strong></div>
+                  <div class="stat-card"><span>Đã check-in</span><strong>{{ dailyAttendanceOverview()?.summary?.checkedIn || 0 }}</strong></div>
+                  <div class="stat-card"><span>Chưa check-in</span><strong>{{ dailyAttendanceOverview()?.summary?.notCheckedIn || 0 }}</strong></div>
+                  <div class="stat-card"><span>Đã check-out</span><strong>{{ dailyAttendanceOverview()?.summary?.checkedOut || 0 }}</strong></div>
+                  <div class="stat-card"><span>Chưa check-out</span><strong>{{ dailyAttendanceOverview()?.summary?.notCheckedOut || 0 }}</strong></div>
                   <div class="stat-card"><span>Đi muộn</span><strong>{{ dailyAttendanceOverview()?.summary?.late || 0 }}</strong></div>
                 </div>
                 @if (todayAttendanceItems().length) {
-                  <div class="table-wrap top-gap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ca</th><th>Giờ vào</th><th>Giờ ra</th><th>Kết quả</th><th>Trạng thái công</th></tr></thead><tbody>@for (item of todayAttendanceItems(); track item.employeeId) { <tr><td>{{ item.employeeName }}</td><td>{{ item.departmentName || '-' }}</td><td>{{ item.shiftName || '-' }}</td><td>{{ item.checkIn || '-' }}</td><td>{{ item.checkOut || '-' }}</td><td><span class="badge" [class.muted]="item.attendanceState === 'ABSENT'">{{ item.attendanceState === 'PRESENT' ? 'Đã đi' : 'Chưa đi' }}</span></td><td><span class="badge muted">{{ item.attendanceStatus || '-' }}</span></td></tr> }</tbody></table></div>
+                  <div class="table-wrap top-gap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ca</th><th>Check-in</th><th>Check-out</th><th>Trạng thái hôm nay</th><th>Kết quả công</th></tr></thead><tbody>@for (item of todayAttendanceItems(); track item.employeeId) { <tr><td>{{ item.employeeName }}</td><td>{{ item.departmentName || '-' }}</td><td>{{ item.shiftName || '-' }}</td><td>{{ item.checkIn || '-' }}</td><td>{{ item.checkOut || '-' }}</td><td><span class="badge muted">{{ overviewAttendanceStateLabel(item.attendanceState) }}</span></td><td><span class="badge muted">{{ item.attendanceStatus ? attendanceStatusLabel(item.attendanceStatus) : '-' }}</span></td></tr> }</tbody></table></div>
                 }
               </div>
             }
