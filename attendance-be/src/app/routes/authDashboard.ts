@@ -104,11 +104,9 @@ function buildVneidRedirectUrl(serviceCode: string, environment: string) {
   if (config) {
     const url = new URL(config.authorizeUrl);
     url.searchParams.set('client_id', config.clientId);
+    url.searchParams.set('grant_type', config.grantType);
     url.searchParams.set('redirect_uri', config.redirectUri);
-    url.searchParams.set('response_type', 'code');
-    url.searchParams.set('scope', 'openid profile');
-    url.searchParams.set('serviceCode', serviceCode);
-    url.searchParams.set('environment', environment);
+    url.searchParams.set('client_secret', config.clientSecret);
     return {
       duongDan: url.toString(),
       serviceCode,
