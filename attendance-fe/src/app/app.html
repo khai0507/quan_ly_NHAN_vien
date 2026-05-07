@@ -100,21 +100,7 @@
               </div>
 
               <button type="button" class="option-image-wrapper" (click)="handleLoginVneId()" [disabled]="loading()" [class.is-loading]="loading()" aria-label="Đăng nhập bằng VNeID">
-                <div class="vneid-illustration" aria-hidden="true">
-                  <div class="vneid-phone-frame">
-                    <div class="vneid-screen">
-                      <span class="vneid-chip">VNeID</span>
-                      <div class="vneid-avatar"></div>
-                      <div class="vneid-lines">
-                        <span></span>
-                        <span></span>
-                        <span></span>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="vneid-signal vneid-signal--one"></div>
-                  <div class="vneid-signal vneid-signal--two"></div>
-                </div>
+                <img src="/assets/vneid-logo.png" alt="VNeID Logo" style="max-height: 160px; max-width: 160px; object-fit: contain;" aria-hidden="true" />
               </button>
 
               <p class="option-description option-description--compact">Đăng nhập nhanh qua VNeID để đồng bộ định danh điện tử và tăng mức độ an toàn khi truy cập hệ thống.</p>
