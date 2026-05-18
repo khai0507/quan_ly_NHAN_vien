@@ -120,13 +120,14 @@ export class App {
   protected readonly scheduleForm: Omit<Schedule, 'id'> = { employeeId: 1, shiftId: 1, workDate: this.currentDate(), note: '' };
   protected readonly requestForm = { employeeId: 1, type: 'LEAVE', title: '', reason: '', fromDate: this.currentDate(), toDate: this.currentDate(), status: 'DRAFT' };
   protected readonly attendanceForm = { employeeId: 1, workDate: this.currentDate(), checkIn: '08:00', checkOut: '17:00', source: 'SELF_SERVICE' as Attendance['source'] };
-  protected readonly attendanceFilter = { employeeId: '', status: '', keyword: '' };
+  protected readonly attendanceFilter = { employeeId: null as number | null, status: '', keyword: '' };
+  protected readonly operationalAttendanceFilter = { employeeId: null as number | null, status: '', keyword: '' };
   protected readonly reportFilter = { month: this.currentMonth(), employeeId: '' };
   protected readonly auditFilter = { action: '', entity: '', actor: '', search: '' };
   protected readonly cameraForm = { employeeId: 1, deviceCode: 'CAM-IT-01', deviceLocation: 'Main Entrance', timestamp: this.currentLocalDateTime(), recognitionStatus: 'MATCHED', confidence: 0.96, matchedLabel: '', note: '', preferredAction: 'AUTO' };
   protected readonly notificationForm = { title: '', message: '', scope: 'GLOBAL', departmentId: null as number | null, employeeId: null as number | null };
   protected readonly deviceForm = { code: '', name: '', location: '', type: 'CAMERA', status: 'ACTIVE', lastSyncAt: '', note: '' };
-  protected readonly qrSessionForm = { title: '', workDate: this.currentDate(), shiftId: '' as string | number, mode: 'CHECK_IN' as QrAttendanceSession['mode'], expiresAt: '', note: '' };
+  protected readonly qrSessionForm = { title: '', workDate: this.currentDate(), shiftId: null as number | null, mode: 'CHECK_IN' as QrAttendanceSession['mode'], expiresAt: '', note: '' };
   protected readonly qrScanForm = { token: '' };
 
   protected readonly visibleTabs = computed(() => this.tabsForRole(this.currentUser()?.role));
@@ -136,10 +137,10 @@ export class App {
     return this.schedules().filter((item) => !employeeId || item.employeeId === employeeId).sort((a, b) => a.workDate.localeCompare(b.workDate));
   });
   protected readonly filteredAttendances = computed(() => {
-    const employeeIdFilter = this.attendanceFilter.employeeId ? Number(this.attendanceFilter.employeeId) : null;
+    const employeeIdFilter = this.attendanceFilter.employeeId;
     const keyword = this.attendanceFilter.keyword.trim().toLowerCase();
     return this.attendances().filter((attendance) => {
-      if (employeeIdFilter && attendance.employeeId !== employeeIdFilter) return false;
+      if (employeeIdFilter !== null && attendance.employeeId !== employeeIdFilter) return false;
       if (this.attendanceFilter.status && attendance.status !== this.attendanceFilter.status) return false;
       if (!keyword) return true;
       const employee = this.employeeById(attendance.employeeId);
@@ -159,8 +160,13 @@ export class App {
   protected readonly isQrManager = computed(() => ['ADMIN', 'HR'].includes(this.currentUser()?.role ?? ''));
   protected readonly canUseQrAttendance = computed(() => !!this.currentUser()?.employeeId);
   protected readonly activeQrSessions = computed(() => this.qrAttendanceSessions().filter((item) => item.status === 'ACTIVE'));
-  protected readonly activeCheckInSession = computed(() => this.activeQrSessions().find((item) => item.mode === 'CHECK_IN') ?? null);
-  protected readonly activeCheckOutSession = computed(() => this.activeQrSessions().find((item) => item.mode === 'CHECK_OUT') ?? null);
+  protected readonly todayAssignedSchedule = computed(() => {
+    const employeeId = this.currentUser()?.employeeId;
+    const today = this.currentDate();
+    return this.schedules().find((item) => item.employeeId === employeeId && item.workDate === today) ?? null;
+  });
+  protected readonly activeCheckInSession = computed(() => this.findPreferredQrSession('CHECK_IN'));
+  protected readonly activeCheckOutSession = computed(() => this.findPreferredQrSession('CHECK_OUT'));
   protected readonly todayAttendanceItems = computed(() => this.dailyAttendanceOverview()?.items ?? []);
   protected readonly todayQueueNotCheckedIn = computed(() => this.todayAttendanceItems().filter((item) => !item.checkedIn));
   protected readonly todayQueueNotCheckedOut = computed(() => this.todayAttendanceItems().filter((item) => item.checkedIn && !item.checkedOut));
@@ -168,10 +174,28 @@ export class App {
   protected readonly operationalAttendanceView = signal<'ALL' | 'NOT_CHECKED_IN' | 'NOT_CHECKED_OUT' | 'LATE'>('ALL');
   protected readonly visibleOperationalAttendanceItems = computed(() => {
     const mode = this.operationalAttendanceView();
-    if (mode === 'NOT_CHECKED_IN') return this.todayQueueNotCheckedIn();
-    if (mode === 'NOT_CHECKED_OUT') return this.todayQueueNotCheckedOut();
-    if (mode === 'LATE') return this.todayQueueLate();
-    return this.todayAttendanceItems();
+    const employeeIdFilter = this.operationalAttendanceFilter.employeeId;
+    const statusFilter = this.operationalAttendanceFilter.status;
+    const keyword = this.operationalAttendanceFilter.keyword.trim().toLowerCase();
+
+    let items = mode === 'NOT_CHECKED_IN'
+      ? this.todayQueueNotCheckedIn()
+      : mode === 'NOT_CHECKED_OUT'
+        ? this.todayQueueNotCheckedOut()
+        : mode === 'LATE'
+          ? this.todayQueueLate()
+          : this.todayAttendanceItems();
+
+    return items.filter((item) => {
+      if (employeeIdFilter !== null && item.employeeId !== employeeIdFilter) return false;
+      if (statusFilter === 'NOT_CHECKED_IN' && item.attendanceState !== 'NOT_CHECKED_IN') return false;
+      if (statusFilter === 'CHECKED_IN' && item.attendanceState !== 'CHECKED_IN') return false;
+      if (statusFilter === 'CHECKED_OUT' && item.attendanceState !== 'CHECKED_OUT') return false;
+      if (statusFilter === 'LATE' && item.attendanceStatus !== 'LATE') return false;
+      if (!keyword) return true;
+      const haystack = [item.employeeCode, item.employeeName, item.departmentName, item.shiftName, item.scheduledStart, item.scheduledEnd, item.checkIn, item.checkOut, item.attendanceStatus, item.attendanceState, item.source].filter(Boolean).join(' ').toLowerCase();
+      return haystack.includes(keyword);
+    });
   });
   protected readonly myTodayAttendance = computed(() => {
     const employeeId = this.currentUser()?.employeeId;
@@ -539,7 +563,7 @@ export class App {
     const payload = {
       title: this.qrSessionForm.title,
       workDate: this.qrSessionForm.workDate,
-      shiftId: this.qrSessionForm.shiftId === '' ? null : Number(this.qrSessionForm.shiftId),
+      shiftId: this.qrSessionForm.shiftId,
       mode: this.qrSessionForm.mode,
       expiresAt: this.qrSessionForm.expiresAt ? new Date(this.qrSessionForm.expiresAt).toISOString() : null,
       note: this.qrSessionForm.note
@@ -706,7 +730,15 @@ export class App {
   protected canManageAttendance() { return this.currentUser()?.role !== 'EMPLOYEE'; }
   protected qrSessionModeLabel(mode: QrAttendanceSession['mode']) { return mode === 'CHECK_IN' ? 'Check-in' : 'Check-out'; }
   protected qrSessionStatusLabel(status: QrAttendanceSession['status']) { return status === 'ACTIVE' ? 'Đang hoạt động' : status === 'EXPIRED' ? 'Hết hạn' : 'Đã đóng'; }
-  protected qrSessionShiftLabel(session: QrAttendanceSession) { return session.shiftId ? this.shiftName(session.shiftId) : 'Tất cả ca'; }
+  protected qrSessionShiftLabel(session: QrAttendanceSession) { return session.shiftName || (session.shiftId ? this.shiftName(session.shiftId) : 'Chưa gắn ca'); }
+  protected qrSessionTimeRange(session: QrAttendanceSession) {
+    if (!session.shiftStartTime || !session.shiftEndTime) return 'Chưa có giờ ca';
+    return `${session.shiftStartTime} - ${session.shiftEndTime}`;
+  }
+  protected qrSessionAppliesToMine(session: QrAttendanceSession) {
+    const schedule = this.todayAssignedSchedule();
+    return !!schedule && session.workDate === schedule.workDate && session.shiftId === schedule.shiftId;
+  }
   protected shouldSuggestExplanation(attendance: Attendance) {
     return attendance.status === 'INCOMPLETE' || attendance.status === 'LATE';
   }
@@ -995,9 +1027,9 @@ export class App {
   private clearQrSessionForm() {
     this.qrSessionForm.title = '';
     this.qrSessionForm.workDate = this.currentDate();
-    this.qrSessionForm.shiftId = this.shifts()[0]?.id ?? '';
+    this.qrSessionForm.shiftId = this.shifts()[0]?.id ?? null;
     this.qrSessionForm.mode = 'CHECK_IN';
-    this.qrSessionForm.expiresAt = this.currentLocalDateTime();
+    this.qrSessionForm.expiresAt = this.currentLocalDateTimePlusMinutes(30);
     this.qrSessionForm.note = '';
   }
 
@@ -1081,6 +1113,15 @@ export class App {
     if (!tabs.some((item) => item.key === this.activeTab())) {
       this.activeTab.set(tabs[0]?.key ?? 'dashboard');
     }
+  }
+
+  private findPreferredQrSession(mode: QrAttendanceSession['mode']) {
+    const schedule = this.todayAssignedSchedule();
+    const sessions = this.activeQrSessions().filter((item) => item.mode === mode);
+    if (schedule) {
+      return sessions.find((item) => item.workDate === schedule.workDate && item.shiftId === schedule.shiftId) ?? null;
+    }
+    return sessions[0] ?? null;
   }
 
   private employeeById(employeeId: number | null | undefined) { return this.employees().find((item) => item.id === employeeId) ?? null; }
@@ -1188,7 +1229,7 @@ export class App {
   private formatDateTime(value: string | null | undefined) { return value ? new Date(value).toLocaleString('vi-VN') : ''; }
 
   private loadAll() { this.loadDashboard(); this.loadProfile(); this.loadDepartments(); this.loadEmployees(); this.loadAccounts(); this.loadShifts(); this.loadSchedules(); this.loadAttendances(); this.loadRequests(); this.loadNotifications(); this.loadAuditLogs(); this.loadFaceEvents(); this.loadDevices(); this.loadQrAttendanceSessions(); this.loadDailyAttendanceOverview(); this.loadMonthlyReport(); this.syncDefaultSelections(); }
-  private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.qrSessionForm.shiftId ||= firstShiftId; }
+  private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.qrSessionForm.shiftId ??= firstShiftId; }
   private loadDashboard() { this.get<DashboardResponse>('/dashboard', (data) => this.dashboard.set(data)); }
   private loadProfile() { this.get<ProfileResponse>('/profile', (data) => this.profile.set(data)); }
   private loadDepartments() { this.get<Department[]>('/departments', (data) => { this.departments.set(data); this.syncDefaultSelections(); }); }
@@ -1326,6 +1367,7 @@ export class App {
   private currentDate() { return new Date().toISOString().slice(0, 10); }
   private currentMonth() { return new Date().toISOString().slice(0, 7); }
   private currentLocalDateTime() { return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
+  private currentLocalDateTimePlusMinutes(minutes: number) { return new Date(Date.now() + minutes * 60000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16); }
   private toDateTimeLocal(value: string | null | undefined) { return value ? new Date(value).toISOString().slice(0, 16) : ''; }
   private readJson(key: string) { const raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : null; }
 }

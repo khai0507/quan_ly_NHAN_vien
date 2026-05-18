@@ -79,6 +79,48 @@ function currentLocalWorkDate() {
   return currentBangkokTimeParts().workDate;
 }
 
+function getShiftById(db: Database, shiftId: number | null | undefined) {
+  return shiftId ? db.shifts.find((shift) => shift.id === shiftId) ?? null : null;
+}
+
+function getScheduleForEmployee(db: Database, employeeId: number, workDate: string) {
+  return db.schedules.find((item) => item.employeeId === employeeId && item.workDate === workDate) ?? null;
+}
+
+function buildQrSessionResponse(db: Database, session: QrAttendanceSession) {
+  const shift = getShiftById(db, session.shiftId);
+  const assignedEmployeeCount = session.shiftId
+    ? db.schedules.filter((item) => item.workDate === session.workDate && item.shiftId === session.shiftId).length
+    : 0;
+
+  return {
+    ...session,
+    shiftCode: shift?.code ?? null,
+    shiftName: shift?.name ?? null,
+    shiftStartTime: shift?.startTime ?? null,
+    shiftEndTime: shift?.endTime ?? null,
+    assignedEmployeeCount
+  };
+}
+
+function validateQrSessionCreation(db: Database, payload: { workDate: string; shiftId: number; mode: 'CHECK_IN' | 'CHECK_OUT'; expiresAt: string }) {
+  const shift = getShiftById(db, payload.shiftId);
+  assert(shift, 400, 'shiftId does not exist.');
+  assert(payload.expiresAt > new Date().toISOString(), 400, 'expiresAt must be in the future.');
+  const scheduleCount = db.schedules.filter((item) => item.workDate === payload.workDate && item.shiftId === payload.shiftId).length;
+  assert(scheduleCount > 0, 409, 'Không thể tạo QR cho ca chưa có nhân viên nào được phân lịch trong ngày này.');
+  const duplicateActive = db.qrAttendanceSessions.find((item) => item.workDate === payload.workDate && item.shiftId === payload.shiftId && item.mode === payload.mode && item.status === 'ACTIVE');
+  assert(!duplicateActive, 409, 'Đã tồn tại QR đang hoạt động cho ca, ngày và mode này. Hãy đóng phiên cũ trước khi tạo mới.');
+  return { shift, scheduleCount };
+}
+
+function ensureEmployeeCanUseQrSession(db: Database, employeeId: number, session: QrAttendanceSession) {
+  const schedule = getScheduleForEmployee(db, employeeId, session.workDate);
+  assert(schedule, 409, 'Bạn chưa được phân ca cho ngày áp dụng của mã QR này.');
+  assert(schedule.shiftId === session.shiftId, 409, 'Mã QR này không thuộc ca làm việc được phân cho bạn.');
+  return schedule;
+}
+
 function canExposeSession(session: QrAttendanceSession, currentHour: number) {
   if (session.mode === 'CHECK_OUT') {
     const checkOutVisibleHour = Number(process.env.QR_AUTO_CHECKOUT_HOUR || 17);
@@ -233,7 +275,7 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
         if (user.role !== 'EMPLOYEE') return true;
         return session.status === 'ACTIVE' && canExposeSession(session, currentHour);
       })
-    );
+    ).map((session) => buildQrSessionResponse(db, session));
     res.json(sessions);
   });
 
@@ -241,14 +283,12 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     const user = requireUser(req);
     const db = store.get();
     const workDate = requiredDate(req.body.workDate, 'workDate');
-    const expiresAt = req.body.expiresAt ? new Date(String(req.body.expiresAt)).toISOString() : new Date(`${workDate}T23:59:59.000Z`).toISOString();
     const mode = requiredEnum(req.body.mode, 'mode', ['CHECK_IN', 'CHECK_OUT'] as const);
-    const shiftId = req.body.shiftId === null || req.body.shiftId === undefined || req.body.shiftId === '' ? null : ensurePositiveInteger(req.body.shiftId, 'shiftId');
-    const title = optionalString(req.body.title) || `QR ${mode === 'CHECK_IN' ? 'check-in' : 'check-out'} ${workDate}`;
+    const shiftId = ensurePositiveInteger(req.body.shiftId, 'shiftId');
+    const expiresAt = req.body.expiresAt ? new Date(String(req.body.expiresAt)).toISOString() : new Date(`${workDate}T23:59:59.000Z`).toISOString();
+    const { shift, scheduleCount } = validateQrSessionCreation(db, { workDate, shiftId, mode, expiresAt });
+    const title = optionalString(req.body.title) || `${mode === 'CHECK_IN' ? 'QR vào ca' : 'QR ra ca'} - ${shift?.name} - ${workDate}`;
     const note = optionalString(req.body.note);
-    if (shiftId !== null) {
-      assert(db.shifts.some((shift) => shift.id === shiftId), 400, 'shiftId does not exist.');
-    }
 
     const session: QrAttendanceSession = {
       id: nextId(db.qrAttendanceSessions),
@@ -257,7 +297,7 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
       workDate,
       shiftId,
       mode,
-      status: expiresAt <= new Date().toISOString() ? 'EXPIRED' : 'ACTIVE',
+      status: 'ACTIVE',
       expiresAt,
       createdAt: new Date().toISOString(),
       createdBy: user.username,
@@ -265,11 +305,11 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     };
 
     db.qrAttendanceSessions.push(session);
-    appendAudit(db, user, 'QR_ATTENDANCE_SESSION', session.id, 'CREATE', `Created QR attendance session ${session.id}`, session);
+    appendAudit(db, user, 'QR_ATTENDANCE_SESSION', session.id, 'CREATE', `Created QR attendance session ${session.id}`, { ...session, shiftName: shift?.name ?? null, assignedEmployeeCount: scheduleCount });
     await store.save();
     res.status(201).json({
-      ...session,
-      qrPayload: JSON.stringify({ type: 'ATTENDANCE_QR', token: session.token })
+      ...buildQrSessionResponse(db, session),
+      qrPayload: JSON.stringify({ type: 'ATTENDANCE_QR', token: session.token, sessionId: session.id, shiftId: session.shiftId, workDate: session.workDate, mode: session.mode })
     });
   });
 
@@ -281,7 +321,7 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     session.status = 'CLOSED';
     appendAudit(db, user, 'QR_ATTENDANCE_SESSION', session.id, 'CLOSE', `Closed QR attendance session ${session.id}`, session);
     await store.save();
-    res.json(session);
+    res.json(buildQrSessionResponse(db, session));
   });
 
   router.post('/qr-attendance-sessions/scan', authGuard(jwtSecret, ['EMPLOYEE', 'ADMIN', 'HR', 'MANAGER']), async (req, res) => {
@@ -308,10 +348,11 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     assert(canExposeSession(session, currentHour), 409, session.mode === 'CHECK_OUT' ? 'Chưa tới thời gian mở QR check-out.' : 'QR attendance session is not available right now.');
     assert(user.employeeId, 400, 'Current account is not linked to an employee profile.');
 
+    const schedule = ensureEmployeeCanUseQrSession(db, user.employeeId, session);
     const attendance = upsertAttendanceByMode(db, user.employeeId, session.workDate, timeFromTimestamp(nowIso), session.mode, 'QR_CODE');
-    appendAudit(db, user, 'ATTENDANCE', attendance.id, session.mode === 'CHECK_IN' ? 'QR_CHECK_IN' : 'QR_CHECK_OUT', `QR ${session.mode === 'CHECK_IN' ? 'check-in' : 'check-out'} for employee ${user.employeeId}`, { sessionId: session.id, token: session.token, workDate: session.workDate, time: timeFromTimestamp(nowIso) });
+    appendAudit(db, user, 'ATTENDANCE', attendance.id, session.mode === 'CHECK_IN' ? 'QR_CHECK_IN' : 'QR_CHECK_OUT', `QR ${session.mode === 'CHECK_IN' ? 'check-in' : 'check-out'} for employee ${user.employeeId}`, { sessionId: session.id, token: session.token, workDate: session.workDate, time: timeFromTimestamp(nowIso), scheduleId: schedule.id, shiftId: schedule.shiftId });
     await store.save();
-    res.json({ attendance, session });
+    res.json({ attendance, session: buildQrSessionResponse(db, session) });
   });
 
   router.get('/attendances', authGuard(jwtSecret), (req, res) => {

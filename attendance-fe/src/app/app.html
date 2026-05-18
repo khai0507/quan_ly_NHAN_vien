@@ -466,8 +466,7 @@
                   <label>Ngày áp dụng <input [(ngModel)]="qrSessionForm.workDate" type="date" /></label>
                   <label>Ca làm việc
                     <select [(ngModel)]="qrSessionForm.shiftId">
-                      <option value="">Tất cả ca</option>
-                      @for (shift of shifts(); track shift.id) { <option [value]="shift.id">{{ shift.name }}</option> }
+                      @for (shift of shifts(); track shift.id) { <option [ngValue]="shift.id">{{ shift.name }} ({{ shift.startTime }} - {{ shift.endTime }})</option> }
                     </select>
                   </label>
                   <label>Loại phiên
@@ -503,8 +502,10 @@
                       <div class="qr-meta">
                         <strong>{{ activeQrSession()!.title }}</strong>
                         <span>{{ qrSessionModeLabel(activeQrSession()!.mode) }} · {{ activeQrSession()!.workDate }} · {{ qrSessionShiftLabel(activeQrSession()!) }}</span>
+                        <span>Giờ ca: {{ qrSessionTimeRange(activeQrSession()!) }}</span>
+                        <span>Hạn QR: {{ activeQrSession()!.expiresAt | date: 'short' }}</span>
+                        <span>Số nhân sự được phân ca: {{ activeQrSession()!.assignedEmployeeCount ?? 0 }}</span>
                         <span>Token: <code>{{ activeQrSession()!.token }}</code></span>
-                        <span>Hết hạn: {{ activeQrSession()!.expiresAt | date: 'short' }}</span>
                       </div>
                     </div>
                   } @else {
@@ -527,7 +528,7 @@
                           <div>
                             <strong>{{ session.title }}</strong>
                             <p>{{ qrSessionModeLabel(session.mode) }} · {{ session.workDate }} · {{ qrSessionShiftLabel(session) }}</p>
-                            <span class="hint inline">{{ qrSessionStatusLabel(session.status) }} · {{ session.expiresAt | date: 'short' }}</span>
+                            <span class="hint inline">{{ qrSessionTimeRange(session) }} · {{ qrSessionStatusLabel(session.status) }} · hết hạn {{ session.expiresAt | date: 'short' }}</span>
                           </div>
                           <div class="row-actions">
                             <button type="button" class="small" (click)="showQrSession(session)">Hiện QR</button>
@@ -564,8 +565,15 @@
                   <button type="button" class="ghost" [disabled]="!canCheckOutNow()" (click)="quickCheckOutWithActiveQr()">Check-out bằng QR</button>
                 </div>
                 <div class="hint top-gap">
-                  @if (activeCheckInSession()) { <span class="badge muted">Check-in: {{ activeCheckInSession()!.title }}</span> }
-                  @if (activeCheckOutSession()) { <span class="badge muted">Check-out: {{ activeCheckOutSession()!.title }}</span> }
+                  @if (todayAssignedSchedule()) {
+                    <span class="badge muted">Ca hôm nay: {{ shiftName(todayAssignedSchedule()!.shiftId) }} · {{ todayAssignedSchedule()!.workDate }}</span>
+                  }
+                  @if (activeCheckInSession()) {
+                    <span class="badge muted">Check-in: {{ activeCheckInSession()!.title }}{{ qrSessionAppliesToMine(activeCheckInSession()!) ? ' · đúng ca của bạn' : '' }}</span>
+                  }
+                  @if (activeCheckOutSession()) {
+                    <span class="badge muted">Check-out: {{ activeCheckOutSession()!.title }}{{ qrSessionAppliesToMine(activeCheckOutSession()!) ? ' · đúng ca của bạn' : '' }}</span>
+                  }
                 </div>
                 <details class="top-gap">
                   <summary>Quét thủ công / dán token nếu cần</summary>
@@ -603,6 +611,26 @@
                   <button type="button" [class.ghost]="operationalAttendanceView() !== 'NOT_CHECKED_OUT'" (click)="setOperationalAttendanceView('NOT_CHECKED_OUT')">Chưa check-out</button>
                   <button type="button" [class.ghost]="operationalAttendanceView() !== 'LATE'" (click)="setOperationalAttendanceView('LATE')">Đi muộn</button>
                 </div>
+                <div class="form-grid filter-grid no-margin top-gap">
+                  <label>Nhân viên
+                    <select [(ngModel)]="operationalAttendanceFilter.employeeId">
+                      <option [ngValue]="null">Tất cả</option>
+                      @for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }
+                    </select>
+                  </label>
+                  <label>Trạng thái vận hành
+                    <select [(ngModel)]="operationalAttendanceFilter.status">
+                      <option value="">Tất cả</option>
+                      <option value="NOT_CHECKED_IN">Chưa check-in</option>
+                      <option value="CHECKED_IN">Đã check-in</option>
+                      <option value="CHECKED_OUT">Đã check-out</option>
+                      <option value="LATE">Đi muộn</option>
+                    </select>
+                  </label>
+                  <label class="full-width">Từ khóa
+                    <input [(ngModel)]="operationalAttendanceFilter.keyword" placeholder="Tên nhân viên, phòng ban, ca..." />
+                  </label>
+                </div>
                 <div class="hint top-gap">
                   @if (operationalAttendanceView() === 'NOT_CHECKED_IN') { <span>Đang hiển thị danh sách nhân sự chưa vào ca.</span> }
                   @else if (operationalAttendanceView() === 'NOT_CHECKED_OUT') { <span>Đang hiển thị danh sách đã vào ca nhưng chưa ra ca.</span> }
@@ -634,8 +662,8 @@
               <div class="form-grid filter-grid no-margin">
                 <label>Nhân viên
                   <select [(ngModel)]="attendanceFilter.employeeId">
-                    <option value="">Tất cả</option>
-                    @for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }
+                    <option [ngValue]="null">Tất cả</option>
+                    @for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }
                   </select>
                 </label>
                 <label>Trạng thái
@@ -738,9 +766,9 @@
             <div class="toolbar-card">
               <div class="form-grid filter-grid no-margin">
                 <label>Nhân viên
-                  <select [ngModel]="selectedCameraEmployeeId() ?? ''" (ngModelChange)="updateSelectedCameraEmployee($event)">
-                    <option value="">Tất cả</option>
-                    @for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }
+                  <select [ngModel]="selectedCameraEmployeeId()" (ngModelChange)="updateSelectedCameraEmployee($event)">
+                    <option [ngValue]="null">Tất cả</option>
+                    @for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }
                   </select>
                 </label>
               </div>
@@ -823,7 +851,7 @@
   }
 
   @if (scheduleModalOpen()) {
-    <div class="modal-backdrop" (click)="closeModal('schedule')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Lịch làm việc</p><h3>{{ editingScheduleId() ? modalTitle('edit', 'lịch làm việc') : modalTitle('create', 'lịch làm việc') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('schedule')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Phân công ca</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="scheduleForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ca làm việc <select [(ngModel)]="scheduleForm.shiftId">@for (shift of shifts(); track shift.id) { <option [ngValue]="shift.id">{{ shift.name }}</option> }</select></label><label class="full-width">Ghi chú <input [(ngModel)]="scheduleForm.note" /></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('schedule')">Hủy</button><button type="button" (click)="saveSchedule()">{{ editingScheduleId() ? 'Cập nhật lịch' : 'Gán lịch' }}</button></div></section></div>
+    <div class="modal-backdrop" (click)="closeModal('schedule')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Lịch làm việc</p><h3>{{ editingScheduleId() ? modalTitle('edit', 'lịch làm việc') : modalTitle('create', 'lịch làm việc') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('schedule')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Phân công ca</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="scheduleForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ca làm việc <select [(ngModel)]="scheduleForm.shiftId">@for (shift of shifts(); track shift.id) { <option [ngValue]="shift.id">{{ shift.name }}</option> }</select></label><label>Ngày làm việc <input [(ngModel)]="scheduleForm.workDate" type="date" /></label><label class="full-width">Ghi chú <input [(ngModel)]="scheduleForm.note" /></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('schedule')">Hủy</button><button type="button" (click)="saveSchedule()">{{ editingScheduleId() ? 'Cập nhật lịch' : 'Gán lịch' }}</button></div></section></div>
   }
 
   @if (requestModalOpen()) {

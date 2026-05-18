@@ -168,6 +168,11 @@ export type QrAttendanceSession = {
   createdAt: string;
   createdBy: string;
   note: string;
+  shiftCode?: string | null;
+  shiftName?: string | null;
+  shiftStartTime?: string | null;
+  shiftEndTime?: string | null;
+  assignedEmployeeCount?: number;
 };
 
 export type DailyAttendanceOverviewItem = {
