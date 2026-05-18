@@ -4,6 +4,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import QRCode from 'qrcode';
+import { downloadCsv, downloadXlsx, ExportSheet } from './export.helper';
 
 import {
   AccountMutationResponse,
@@ -33,11 +34,13 @@ import {
 type TabKey = 'dashboard' | 'profile' | 'accounts' | 'employees' | 'departments' | 'shifts' | 'schedules' | 'attendance' | 'requests' | 'notifications' | 'reports' | 'camera' | 'devices' | 'audit' | 'forgot-password';
 type ModalKey = 'account' | 'employee' | 'department' | 'shift' | 'schedule' | 'request' | 'notification' | 'device' | 'camera' | 'attendance';
 type AttendanceAction = 'CHECK_IN' | 'CHECK_OUT';
+type ExportFormat = 'csv' | 'xlsx';
 type ToastTone = 'success' | 'error';
 type ToastItem = { id: number; tone: ToastTone; message: string };
 type DepartmentStatusConfirmState = { departmentId: number; departmentName: string; nextStatus: Department['status'] } | null;
 
 type VisibleTab = { key: TabKey; label: string };
+type ExportableTab = Exclude<TabKey, 'forgot-password'>;
 
 @Component({
   selector: 'app-root',
@@ -625,10 +628,25 @@ export class App {
   protected resetPassword() { this.clearMessages(); this.http.post(`${this.apiBase}/auth/reset-password`, { resetToken: this.otpForm.resetToken, newPassword: this.otpForm.newPassword }).subscribe({ next: () => { this.forgotPasswordState.update((state) => ({ ...state, step: 'done' })); this.showSuccess('Đặt lại mật khẩu thành công. Bạn có thể đăng nhập lại.'); }, error: (error) => this.showError(error.error?.message || 'Đặt lại mật khẩu thất bại.') }); }
 
   protected loadMonthlyReport() { const employeeIdQuery = this.reportFilter.employeeId ? `&employeeId=${this.reportFilter.employeeId}` : ''; this.get<MonthlyAttendanceResponse>(`/reports/monthly-attendance?month=${this.reportFilter.month}${employeeIdQuery}`, (data) => this.monthlySummary.set(data)); }
-  protected exportMonthlyCsv() { const employeeIdQuery = this.reportFilter.employeeId ? `&employeeId=${this.reportFilter.employeeId}` : ''; this.http.get(`${this.apiBase}/reports/monthly-attendance?month=${this.reportFilter.month}${employeeIdQuery}&format=csv`, { headers: this.authHeaders(), responseType: 'blob' }).subscribe({ next: (blob) => { const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `monthly-attendance-${this.reportFilter.month}.csv`; link.click(); URL.revokeObjectURL(url); this.showSuccess('Đã export báo cáo CSV.'); }, error: (error) => this.showError(error.error?.message || 'Export CSV thất bại.') }); }
+  protected exportTabData(tab: ExportableTab, format: ExportFormat) {
+    const payload = this.buildExportPayload(tab);
+    if (!payload || !payload.sheets.some((sheet) => sheet.rows.length > 0)) {
+      this.showError('Không có dữ liệu để xuất.');
+      return;
+    }
+
+    if (format === 'csv') downloadCsv(payload.fileName, payload.sheets);
+    else downloadXlsx(payload.fileName, payload.sheets);
+
+    this.showSuccess(format === 'csv' ? 'Đã xuất CSV.' : 'Đã xuất Excel.');
+  }
   protected loadAuditLogs() { const params = new URLSearchParams(); if (this.auditFilter.action) params.set('action', this.auditFilter.action); if (this.auditFilter.entity) params.set('entity', this.auditFilter.entity); if (this.auditFilter.actor) params.set('actor', this.auditFilter.actor); if (this.auditFilter.search) params.set('search', this.auditFilter.search); this.get<AuditLog[]>(`/audit-logs?${params.toString()}`, (data) => this.auditLogs.set(data), false); }
   protected openAuditDetail(log: AuditLog) { this.selectedAuditLog.set(log); }
   protected closeAuditDetail() { this.selectedAuditLog.set(null); }
+  protected updateSelectedCameraEmployee(value: string | number | null) {
+    this.selectedCameraEmployeeId.set(value === '' || value === null ? null : Number(value));
+    this.loadFaceEvents();
+  }
 
   protected runMockCamera() {
     this.clearMessages();
@@ -1078,6 +1096,90 @@ export class App {
     this.attendanceForm.source = 'SELF_SERVICE';
   }
   private clearRequestForm() { this.editingRequestId.set(null); this.requestForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; this.requestForm.type = 'LEAVE'; this.requestForm.title = ''; this.requestForm.reason = ''; this.requestForm.fromDate = this.currentDate(); this.requestForm.toDate = this.currentDate(); this.requestForm.status = 'DRAFT'; }
+  private buildExportPayload(tab: ExportableTab): { fileName: string; sheets: ExportSheet[] } | null {
+    switch (tab) {
+      case 'dashboard': return this.buildDashboardExport();
+      case 'profile': return this.buildProfileExport();
+      case 'accounts': return this.buildAccountsExport();
+      case 'employees': return this.buildEmployeesExport();
+      case 'departments': return this.buildDepartmentsExport();
+      case 'shifts': return this.buildShiftsExport();
+      case 'schedules': return this.buildSchedulesExport();
+      case 'attendance': return this.buildAttendanceExport();
+      case 'requests': return this.buildRequestsExport();
+      case 'notifications': return this.buildNotificationsExport();
+      case 'reports': return this.buildReportsExport();
+      case 'camera': return this.buildCameraExport();
+      case 'devices': return this.buildDevicesExport();
+      case 'audit': return this.buildAuditExport();
+      default: return null;
+    }
+  }
+  private buildDashboardExport() {
+    const dashboard = this.dashboard();
+    if (!dashboard) return null;
+    return {
+      fileName: `dashboard-${this.currentDate()}`,
+      sheets: [
+        { name: 'Tổng quan', rows: Object.entries(dashboard.counts).map(([metric, value]) => ({ metric: this.dashboardMetricLabel(metric), value })), columns: this.columns([['metric', 'Chỉ số'], ['value', 'Giá trị']]) },
+        { name: 'Thông báo gần đây', rows: (dashboard.recentNotifications || []).map((item) => ({ title: item.title, message: item.message, scope: this.notificationScopeLabel(item.scope), createdBy: item.createdBy, createdAt: this.formatDateTime(item.createdAt) })), columns: this.columns([['title', 'Tiêu đề'], ['message', 'Nội dung'], ['scope', 'Phạm vi'], ['createdBy', 'Người tạo'], ['createdAt', 'Thời gian tạo']]) },
+        { name: 'Audit gần đây', rows: (dashboard.recentLogs || []).map((log) => ({ createdAt: this.formatDateTime(log.createdAt), action: log.action, entity: log.entity, actor: log.actor, summary: log.summary })), columns: this.columns([['createdAt', 'Thời điểm'], ['action', 'Action'], ['entity', 'Entity'], ['actor', 'Actor'], ['summary', 'Mô tả']]) },
+        { name: 'QR gần đây', rows: (dashboard.recentFaceEvents || []).map((event) => ({ capturedAt: this.formatDateTime(event.capturedAt), employee: this.employeeName(event.employeeId), eventType: this.faceEventTypeLabel(event.eventType), status: this.faceRecognitionStatusLabel(event.recognitionStatus), location: `${event.deviceCode} - ${event.deviceLocation}`, confidence: event.confidence })), columns: this.columns([['capturedAt', 'Thời điểm'], ['employee', 'Nhân viên'], ['eventType', 'Sự kiện'], ['status', 'Trạng thái'], ['location', 'Thiết bị / vị trí'], ['confidence', 'Độ tin cậy']]) }
+      ]
+    };
+  }
+  private buildProfileExport() {
+    const profile = this.profile();
+    if (!profile) return null;
+    return {
+      fileName: `ho-so-ca-nhan-${profile.user.username}-${this.currentDate()}`,
+      sheets: [
+        { name: 'Hồ sơ', rows: [{ fullName: profile.employee?.fullName || profile.user.fullName, code: profile.employee?.code || '', username: profile.account?.username || profile.user.username, role: this.roleLabel(profile.user.role), department: profile.department?.name || '', position: profile.employee?.position || '', email: profile.employee?.email || '', phone: profile.employee?.phone || '' }], columns: this.columns([['fullName', 'Họ tên'], ['code', 'Mã nhân viên'], ['username', 'Tài khoản'], ['role', 'Vai trò'], ['department', 'Phòng ban'], ['position', 'Chức vụ'], ['email', 'Email'], ['phone', 'Điện thoại']]) },
+        { name: 'Lịch cá nhân', rows: this.mySchedules().map((schedule) => ({ workDate: schedule.workDate, employee: this.employeeName(schedule.employeeId), shift: this.shiftName(schedule.shiftId), note: schedule.note })), columns: this.columns([['workDate', 'Ngày'], ['employee', 'Nhân viên'], ['shift', 'Ca làm việc'], ['note', 'Ghi chú']]) },
+        { name: 'Đơn cá nhân', rows: (profile.requests || []).map((request) => ({ type: this.requestTypeLabel(request.type), title: request.title, reason: request.reason, fromDate: request.fromDate, toDate: request.toDate, status: this.requestStatusLabel(request.status), reviewer: request.reviewer || '' })), columns: this.columns([['type', 'Loại đơn'], ['title', 'Tiêu đề'], ['reason', 'Lý do'], ['fromDate', 'Từ ngày'], ['toDate', 'Đến ngày'], ['status', 'Trạng thái'], ['reviewer', 'Người duyệt']]) }
+      ]
+    };
+  }
+  private buildAccountsExport() { return { fileName: `tai-khoan-${this.currentDate()}`, sheets: [{ name: 'Tài khoản', rows: this.accounts().map((account) => ({ username: account.username, fullName: account.fullName, role: this.roleLabel(account.role), status: this.accountStatusLabel(account.status), employee: account.employeeId ? this.employeeName(account.employeeId) : '' })), columns: this.columns([['username', 'Tên đăng nhập'], ['fullName', 'Họ tên'], ['role', 'Vai trò'], ['status', 'Trạng thái'], ['employee', 'Nhân viên']]) }] }; }
+  private buildEmployeesExport() { return { fileName: `nhan-vien-${this.currentDate()}`, sheets: [{ name: 'Nhân viên', rows: this.employees().map((employee) => ({ code: employee.code, fullName: employee.fullName, dob: employee.dob, hometown: employee.hometown, gender: this.genderLabel(employee.gender), email: employee.email, phone: employee.phone, department: this.departmentName(employee.departmentId), position: employee.position, manager: employee.managerId ? this.employeeName(employee.managerId) : '', status: this.employeeStatusLabel(employee.status) })), columns: this.columns([['code', 'Mã'], ['fullName', 'Họ tên'], ['dob', 'Ngày sinh'], ['hometown', 'Quê quán'], ['gender', 'Giới tính'], ['email', 'Email'], ['phone', 'Điện thoại'], ['department', 'Phòng ban'], ['position', 'Chức vụ'], ['manager', 'Quản lý'], ['status', 'Trạng thái']]) }] }; }
+  private buildDepartmentsExport() { return { fileName: `phong-ban-${this.currentDate()}`, sheets: [{ name: 'Phòng ban', rows: this.departments().map((department) => ({ code: department.code, name: department.name, parent: this.departmentName(department.parentDepartmentId), path: this.departmentPath(department), status: this.departmentStatusLabel(department.status) })), columns: this.columns([['code', 'Mã'], ['name', 'Tên phòng ban'], ['parent', 'Phòng ban cha'], ['path', 'Cấu trúc'], ['status', 'Trạng thái']]) }] }; }
+  private buildShiftsExport() { return { fileName: `ca-lam-viec-${this.currentDate()}`, sheets: [{ name: 'Ca làm việc', rows: this.shifts().map((shift) => ({ code: shift.code, name: shift.name, startTime: shift.startTime, endTime: shift.endTime, lateGraceMinutes: shift.lateGraceMinutes })), columns: this.columns([['code', 'Mã ca'], ['name', 'Tên ca'], ['startTime', 'Giờ bắt đầu'], ['endTime', 'Giờ kết thúc'], ['lateGraceMinutes', 'Phút cho phép đi muộn']]) }] }; }
+  private buildSchedulesExport() { return { fileName: `lich-lam-viec-${this.currentDate()}`, sheets: [{ name: 'Lịch làm việc', rows: this.schedules().map((schedule) => ({ employee: this.employeeName(schedule.employeeId), shift: this.shiftName(schedule.shiftId), workDate: schedule.workDate, note: schedule.note })), columns: this.columns([['employee', 'Nhân viên'], ['shift', 'Ca làm việc'], ['workDate', 'Ngày làm việc'], ['note', 'Ghi chú']]) }] }; }
+  private buildAttendanceExport() {
+    const overview = this.dailyAttendanceOverview();
+    return { fileName: `cham-cong-${this.currentDate()}`, sheets: [
+      { name: 'Bản ghi chấm công', rows: this.filteredAttendances().map((attendance) => ({ employee: this.employeeName(attendance.employeeId), workDate: attendance.workDate, checkIn: attendance.checkIn || '', checkOut: attendance.checkOut || '', source: this.attendanceSourceLabel(attendance.source), status: this.attendanceStatusLabel(attendance.status) })), columns: this.columns([['employee', 'Nhân viên'], ['workDate', 'Ngày'], ['checkIn', 'Giờ vào'], ['checkOut', 'Giờ ra'], ['source', 'Nguồn dữ liệu'], ['status', 'Trạng thái']]) },
+      { name: 'Tổng quan ngày', rows: overview ? [{ workDate: overview.workDate, totalEmployees: overview.summary.totalEmployees, checkedIn: overview.summary.checkedIn, notCheckedIn: overview.summary.notCheckedIn, checkedOut: overview.summary.checkedOut, notCheckedOut: overview.summary.notCheckedOut, late: overview.summary.late, incomplete: overview.summary.incomplete }] : [], columns: this.columns([['workDate', 'Ngày'], ['totalEmployees', 'Tổng nhân sự'], ['checkedIn', 'Đã check-in'], ['notCheckedIn', 'Chưa check-in'], ['checkedOut', 'Đã check-out'], ['notCheckedOut', 'Chưa check-out'], ['late', 'Đi muộn'], ['incomplete', 'Thiếu dữ liệu']]) },
+      { name: 'Chi tiết vận hành', rows: this.visibleOperationalAttendanceItems().map((item) => ({ employee: item.employeeName, department: item.departmentName || '', shift: item.shiftName || '', scheduledStart: item.scheduledStart || '', scheduledEnd: item.scheduledEnd || '', checkIn: item.checkIn || '', checkOut: item.checkOut || '', state: this.overviewAttendanceStateLabel(item.attendanceState), result: item.attendanceStatus ? this.attendanceStatusLabel(item.attendanceStatus) : '' })), columns: this.columns([['employee', 'Nhân viên'], ['department', 'Phòng ban'], ['shift', 'Ca'], ['scheduledStart', 'Bắt đầu ca'], ['scheduledEnd', 'Kết thúc ca'], ['checkIn', 'Check-in'], ['checkOut', 'Check-out'], ['state', 'Trạng thái hôm nay'], ['result', 'Kết quả công']]) }
+    ] };
+  }
+  private buildRequestsExport() { return { fileName: `don-tu-${this.currentDate()}`, sheets: [{ name: 'Đơn từ', rows: this.requests().map((request) => ({ employee: this.employeeName(request.employeeId), type: this.requestTypeLabel(request.type), title: request.title, reason: request.reason, fromDate: request.fromDate, toDate: request.toDate, status: this.requestStatusLabel(request.status), createdBy: request.createdBy, reviewer: request.reviewer || '' })), columns: this.columns([['employee', 'Nhân viên'], ['type', 'Loại đơn'], ['title', 'Tiêu đề'], ['reason', 'Lý do'], ['fromDate', 'Từ ngày'], ['toDate', 'Đến ngày'], ['status', 'Trạng thái'], ['createdBy', 'Người tạo'], ['reviewer', 'Người duyệt']]) }] }; }
+  private buildNotificationsExport() { return { fileName: `thong-bao-${this.currentDate()}`, sheets: [{ name: 'Thông báo', rows: this.notifications().map((item) => ({ title: item.title, message: item.message, scope: this.notificationScopeLabel(item.scope), department: item.departmentId ? this.departmentName(item.departmentId) : '', employee: item.employeeId ? this.employeeName(item.employeeId) : '', createdBy: item.createdBy, createdAt: this.formatDateTime(item.createdAt), readStatus: this.isNotificationRead(item) ? 'Đã đọc' : 'Chưa đọc' })), columns: this.columns([['title', 'Tiêu đề'], ['message', 'Nội dung'], ['scope', 'Phạm vi'], ['department', 'Phòng ban'], ['employee', 'Nhân viên'], ['createdBy', 'Người tạo'], ['createdAt', 'Ngày tạo'], ['readStatus', 'Trạng thái đọc']]) }] }; }
+  private buildReportsExport() {
+    const summary = this.monthlySummary();
+    if (!summary) return null;
+    return { fileName: `bao-cao-cham-cong-${summary.month}`, sheets: [
+      { name: 'Tham số', rows: [{ month: summary.month, employeeFilter: this.reportFilter.employeeId ? this.employeeName(Number(this.reportFilter.employeeId)) : 'Tất cả', generatedAt: this.formatDateTime(summary.generatedAt) }], columns: this.columns([['month', 'Tháng'], ['employeeFilter', 'Bộ lọc nhân viên'], ['generatedAt', 'Thời điểm tạo']]) },
+      { name: 'Tổng hợp nhân viên', rows: summary.employeeSummary.map((row) => ({ employeeCode: row.employeeCode, employeeName: row.employeeName, departmentName: row.departmentName || '', totalWorkDays: row.totalWorkDays, totalWorkedHours: this.workedHours(row.totalWorkedMinutes), lateCount: row.lateCount, missingCheckInCount: row.missingCheckInCount, missingCheckOutCount: row.missingCheckOutCount, incompleteCount: row.incompleteCount, approvedOtRequests: row.approvedOtRequests, approvedLeaveRequests: row.approvedLeaveRequests })), columns: this.columns([['employeeCode', 'Mã nhân viên'], ['employeeName', 'Nhân viên'], ['departmentName', 'Phòng ban'], ['totalWorkDays', 'Ngày công'], ['totalWorkedHours', 'Giờ công'], ['lateCount', 'Đi muộn'], ['missingCheckInCount', 'Thiếu check-in'], ['missingCheckOutCount', 'Thiếu check-out'], ['incompleteCount', 'Thiếu dữ liệu'], ['approvedOtRequests', 'OT duyệt'], ['approvedLeaveRequests', 'Phép duyệt']]) },
+      { name: 'Tổng hợp phòng ban', rows: summary.departmentSummary.map((row) => ({ departmentCode: row.departmentCode, departmentName: row.departmentName, employeeCount: row.employeeCount, totalWorkDays: row.totalWorkDays, totalWorkedHours: this.workedHours(row.totalWorkedMinutes), lateCount: row.lateCount, incompleteCount: row.incompleteCount })), columns: this.columns([['departmentCode', 'Mã phòng ban'], ['departmentName', 'Phòng ban'], ['employeeCount', 'Số nhân viên'], ['totalWorkDays', 'Ngày công'], ['totalWorkedHours', 'Giờ công'], ['lateCount', 'Đi muộn'], ['incompleteCount', 'Chưa đủ công']]) },
+      { name: 'Chi tiết', rows: summary.details.map((row) => ({ workDate: row.workDate, employeeCode: row.employeeCode, employeeName: row.employeeName, departmentName: row.departmentName || '', shiftCode: row.shiftCode || '', shiftName: row.shiftName || '', scheduledStart: row.scheduledStart || '', scheduledEnd: row.scheduledEnd || '', checkIn: row.checkIn || '', checkOut: row.checkOut || '', status: this.attendanceStatusLabel(row.status), source: this.attendanceSourceLabel(row.source), workedHours: this.workedHours(row.workedMinutes), faceEventCount: row.faceEventCount, latestFaceEventAt: this.formatDateTime(row.latestFaceEventAt) })), columns: this.columns([['workDate', 'Ngày'], ['employeeCode', 'Mã nhân viên'], ['employeeName', 'Nhân viên'], ['departmentName', 'Phòng ban'], ['shiftCode', 'Mã ca'], ['shiftName', 'Tên ca'], ['scheduledStart', 'Bắt đầu ca'], ['scheduledEnd', 'Kết thúc ca'], ['checkIn', 'Giờ vào'], ['checkOut', 'Giờ ra'], ['status', 'Trạng thái'], ['source', 'Nguồn dữ liệu'], ['workedHours', 'Giờ công'], ['faceEventCount', 'Lượt quét QR'], ['latestFaceEventAt', 'Lượt quét cuối']]) }
+    ] };
+  }
+  private buildCameraExport() { return { fileName: `qr-kiosk-${this.currentDate()}`, sheets: [{ name: 'Lịch sử QR', rows: this.faceEvents().map((event) => ({ capturedAt: this.formatDateTime(event.capturedAt), employee: this.employeeName(event.employeeId), deviceCode: event.deviceCode, deviceLocation: event.deviceLocation, eventType: this.faceEventTypeLabel(event.eventType), recognitionStatus: this.faceRecognitionStatusLabel(event.recognitionStatus), confidence: event.confidence, note: event.note })), columns: this.columns([['capturedAt', 'Thời điểm'], ['employee', 'Nhân viên'], ['deviceCode', 'Mã thiết bị'], ['deviceLocation', 'Vị trí'], ['eventType', 'Sự kiện'], ['recognitionStatus', 'Trạng thái'], ['confidence', 'Độ tin cậy'], ['note', 'Ghi chú']]) }] }; }
+  private buildDevicesExport() { return { fileName: `thiet-bi-${this.currentDate()}`, sheets: [{ name: 'Thiết bị', rows: this.attendanceDevices().map((item) => ({ code: item.code, name: item.name, type: item.type === 'CAMERA' ? 'Camera' : 'Kiosk', location: item.location, status: item.status === 'ACTIVE' ? 'Đang hoạt động' : 'Ngưng hoạt động', lastSyncAt: this.formatDateTime(item.lastSyncAt), note: item.note })), columns: this.columns([['code', 'Mã thiết bị'], ['name', 'Tên thiết bị'], ['type', 'Loại'], ['location', 'Vị trí'], ['status', 'Trạng thái'], ['lastSyncAt', 'Đồng bộ cuối'], ['note', 'Ghi chú']]) }] }; }
+  private buildAuditExport() { return { fileName: `audit-log-${this.currentDate()}`, sheets: [{ name: 'Audit log', rows: this.auditLogs().map((log) => ({ createdAt: this.formatDateTime(log.createdAt), action: log.action, entity: log.entity, entityId: log.entityId ?? '', actor: log.actor, actorRole: this.roleLabel(log.actorRole), summary: log.summary, metadata: this.json(log.metadata) })), columns: this.columns([['createdAt', 'Thời điểm'], ['action', 'Action'], ['entity', 'Entity'], ['entityId', 'Entity ID'], ['actor', 'Actor'], ['actorRole', 'Vai trò'], ['summary', 'Mô tả'], ['metadata', 'Metadata']]) }] }; }
+  private columns(entries: Array<[string, string]>) { return entries.map(([key, header]) => ({ key, header })); }
+  private dashboardMetricLabel(metric: string) { const labels: Record<string, string> = { departments: 'Phòng ban', employees: 'Nhân viên', accounts: 'Tài khoản', shifts: 'Ca làm việc', schedules: 'Lịch làm việc', submittedRequests: 'Đơn chờ duyệt', draftRequests: 'Đơn nháp', todayAttendances: 'Chấm công hôm nay', faceEvents: 'Lượt quét QR', notifications: 'Thông báo', attendanceDevices: 'Thiết bị chấm công' }; return labels[metric] || metric; }
+  private roleLabel(role: CurrentUser['role'] | AuditLog['actorRole']) { const labels: Record<string, string> = { ADMIN: 'Quản trị viên', HR: 'Nhân sự', MANAGER: 'Quản lý', EMPLOYEE: 'Nhân viên', SYSTEM: 'Hệ thống' }; return labels[role] || role; }
+  private genderLabel(gender: Employee['gender']) { return gender === 'MALE' ? 'Nam' : gender === 'FEMALE' ? 'Nữ' : 'Khác'; }
+  private employeeStatusLabel(status: Employee['status']) { return status === 'ACTIVE' ? 'Đang làm việc' : 'Ngưng làm việc'; }
+  private accountStatusLabel(status: UserAccount['status']) { return status === 'ACTIVE' ? 'Đang hoạt động' : 'Ngưng hoạt động'; }
+  private requestTypeLabel(type: LeaveRequest['type']) { return type === 'LEAVE' ? 'Nghỉ phép' : type === 'OT' ? 'Làm thêm giờ' : 'Giải trình'; }
+  private requestStatusLabel(status: LeaveRequest['status']) { return status === 'DRAFT' ? 'Nháp' : status === 'SUBMITTED' ? 'Đã gửi' : status === 'APPROVED' ? 'Đã duyệt' : 'Từ chối'; }
+  private notificationScopeLabel(scope: Notification['scope']) { return scope === 'GLOBAL' ? 'Toàn công ty' : scope === 'DEPARTMENT' ? 'Phòng ban' : 'Nhân viên'; }
+  private faceEventTypeLabel(type: FaceEvent['eventType']) { return type === 'CHECK_IN' ? 'Check-in' : type === 'CHECK_OUT' ? 'Check-out' : 'Từ chối'; }
+  private faceRecognitionStatusLabel(status: FaceEvent['recognitionStatus']) { const labels: Record<FaceEvent['recognitionStatus'], string> = { MATCHED: 'Khớp', NO_MATCH: 'Không khớp', LOW_CONFIDENCE: 'Độ tin cậy thấp', DUPLICATE_SCAN: 'Quét trùng' }; return labels[status]; }
+  private formatDateTime(value: string | null | undefined) { return value ? new Date(value).toLocaleString('vi-VN') : ''; }
 
   private loadAll() { this.loadDashboard(); this.loadProfile(); this.loadDepartments(); this.loadEmployees(); this.loadAccounts(); this.loadShifts(); this.loadSchedules(); this.loadAttendances(); this.loadRequests(); this.loadNotifications(); this.loadAuditLogs(); this.loadFaceEvents(); this.loadDevices(); this.loadQrAttendanceSessions(); this.loadDailyAttendanceOverview(); this.loadMonthlyReport(); this.syncDefaultSelections(); }
   private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.qrSessionForm.shiftId ||= firstShiftId; this.selectedCameraEmployeeId.set(this.selectedCameraEmployeeId() ?? firstEmployeeId); }

@@ -206,6 +206,10 @@
                 <h2>Tổng quan hệ thống</h2>
                 <p>Theo dõi nhanh số liệu chính, thông báo mới và nhật ký hoạt động gần đây.</p>
               </div>
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('dashboard', 'csv')">Xuất CSV</button>
+                <button type="button" (click)="exportTabData('dashboard', 'xlsx')">Xuất Excel</button>
+              </div>
             </div>
 
             <div class="stats-grid hero-stats">
@@ -296,6 +300,10 @@
                 <h2>Hồ sơ cá nhân</h2>
                 <p>Thông tin nhân viên, lịch làm việc và đơn từ cá nhân trong cùng một màn hình.</p>
               </div>
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('profile', 'csv')">Xuất CSV</button>
+                <button type="button" (click)="exportTabData('profile', 'xlsx')">Xuất Excel</button>
+              </div>
             </div>
 
             <div class="two-col">
@@ -345,7 +353,11 @@
                 <h2>Quản lý tài khoản</h2>
                 <p>Quản trị tài khoản đăng nhập, phân quyền và liên kết nhân viên.</p>
               </div>
-              <button type="button" (click)="openCreateModal('account')">Tạo tài khoản</button>
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('accounts', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('accounts', 'xlsx')">Xuất Excel</button>
+                <button type="button" (click)="openCreateModal('account')">Tạo tài khoản</button>
+              </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Username</th><th>Họ tên</th><th>Role</th><th>Status</th><th>Nhân viên</th><th></th></tr></thead><tbody>@for (account of accounts(); track account.id) { <tr><td>{{ account.username }}</td><td>{{ account.fullName }}</td><td><span class="badge muted">{{ account.role }}</span></td><td><span class="badge">{{ account.status }}</span></td><td>{{ account.employeeId ? employeeName(account.employeeId) : '-' }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditAccount(account)">Sửa</button><button type="button" class="small ghost" (click)="toggleAccountStatus(account)">{{ account.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt' }}</button></div></td></tr> }</tbody></table></div>
           </section>
@@ -359,7 +371,11 @@
                 <h2>Quản lý nhân viên</h2>
                 <p>Form thêm nhân viên bám đúng tài liệu: mã nhân viên, họ tên, ngày sinh, quê quán, giới tính, email, phòng ban, chức vụ.</p>
               </div>
-              <button type="button" (click)="openCreateModal('employee')">Thêm nhân viên</button>
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('employees', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('employees', 'xlsx')">Xuất Excel</button>
+                <button type="button" (click)="openCreateModal('employee')">Thêm nhân viên</button>
+              </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Họ tên</th><th>Email</th><th>Phòng ban</th><th>Chức vụ</th><th>Trạng thái</th><th></th></tr></thead><tbody>@for (employee of employees(); track employee.id) { <tr><td>{{ employee.code }}</td><td>{{ employee.fullName }}</td><td>{{ employee.email }}</td><td>{{ departmentName(employee.departmentId) }}</td><td>{{ employee.position }}</td><td><span class="badge">{{ employee.status }}</span></td><td><div class="row-actions"><button type="button" class="small" (click)="openEditEmployee(employee)">Sửa</button><button type="button" class="small ghost" (click)="deleteEmployee(employee.id)">Xóa</button></div></td></tr> }</tbody></table></div>
           </section>
@@ -373,9 +389,13 @@
                 <h2>Quản lý phòng ban</h2>
                 <p>Tổ chức cơ cấu đơn vị, phòng ban cha và mã phòng ban chuẩn hóa.</p>
               </div>
-              @if (canManageDepartments()) {
-                <button type="button" (click)="openCreateModal('department')">Thêm phòng ban</button>
-              }
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('departments', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('departments', 'xlsx')">Xuất Excel</button>
+                @if (canManageDepartments()) {
+                  <button type="button" (click)="openCreateModal('department')">Thêm phòng ban</button>
+                }
+              </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>Cha</th><th>Cấu trúc</th><th>Trạng thái</th><th></th></tr></thead><tbody>@for (department of departments(); track department.id) { <tr><td>{{ department.code }}</td><td>{{ department.name }}</td><td>{{ departmentName(department.parentDepartmentId) }}</td><td>{{ departmentPath(department) }}</td><td><span [class]="departmentStatusClass(department.status)">{{ departmentStatusLabel(department.status) }}</span></td><td><div class="row-actions">@if (canManageDepartments()) { <button type="button" class="small" (click)="openEditDepartment(department)">Sửa</button><button type="button" class="small ghost" (click)="toggleDepartmentStatus(department)">{{ department.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt lại' }}</button> } @else { <span class="hint inline">Chỉ xem</span> }</div></td></tr> }</tbody></table></div>
           </section>
@@ -389,7 +409,11 @@
                 <h2>Ca làm việc</h2>
                 <p>Cấu hình khung giờ làm việc và chính sách đi muộn theo từng ca.</p>
               </div>
-              <button type="button" (click)="openCreateModal('shift')">Thêm ca làm việc</button>
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('shifts', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('shifts', 'xlsx')">Xuất Excel</button>
+                <button type="button" (click)="openCreateModal('shift')">Thêm ca làm việc</button>
+              </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên ca</th><th>Thời gian</th><th>Grace</th><th></th></tr></thead><tbody>@for (shift of shifts(); track shift.id) { <tr><td>{{ shift.code }}</td><td>{{ shift.name }}</td><td>{{ shift.startTime }} - {{ shift.endTime }}</td><td>{{ shift.lateGraceMinutes }} phút</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditShift(shift)">Sửa</button><button type="button" class="small ghost" (click)="deleteShift(shift.id)">Xóa</button></div></td></tr> }</tbody></table></div>
           </section>
@@ -403,7 +427,11 @@
                 <h2>Phân công lịch</h2>
                 <p>Phân bổ lịch làm việc theo nhân viên, ca và ngày thực hiện.</p>
               </div>
-              <button type="button" (click)="openCreateModal('schedule')">Gán lịch làm việc</button>
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('schedules', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('schedules', 'xlsx')">Xuất Excel</button>
+                <button type="button" (click)="openCreateModal('schedule')">Gán lịch làm việc</button>
+              </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Ca</th><th>Ngày</th><th>Ghi chú</th><th></th></tr></thead><tbody>@for (schedule of schedules(); track schedule.id) { <tr><td>{{ employeeName(schedule.employeeId) }}</td><td>{{ shiftName(schedule.shiftId) }}</td><td>{{ schedule.workDate }}</td><td>{{ schedule.note }}</td><td><div class="row-actions"><button type="button" class="small" (click)="openEditSchedule(schedule)">Sửa</button><button type="button" class="small ghost" (click)="deleteSchedule(schedule.id)">Xóa</button></div></td></tr> }</tbody></table></div>
           </section>
@@ -420,6 +448,8 @@
               <div class="actions compact">
                 <button type="button" (click)="openAttendanceModal('CHECK_IN')">Check-in</button>
                 <button type="button" class="ghost" (click)="openAttendanceModal('CHECK_OUT')">Check-out</button>
+                <button type="button" class="ghost" (click)="exportTabData('attendance', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('attendance', 'xlsx')">Xuất Excel</button>
               </div>
             </div>
 
@@ -638,7 +668,11 @@
                 <h2>Đơn từ / duyệt đơn</h2>
                 <p>Tạo, chỉnh sửa và duyệt đơn qua popup tập trung để giảm nhiễu màn hình.</p>
               </div>
-              <button type="button" (click)="openCreateModal('request')">Tạo đơn từ</button>
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('requests', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('requests', 'xlsx')">Xuất Excel</button>
+                <button type="button" (click)="openCreateModal('request')">Tạo đơn từ</button>
+              </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Loại</th><th>Tiêu đề</th><th>Trạng thái</th><th>Reviewer</th><th></th></tr></thead><tbody>@for (request of requests(); track request.id) { <tr><td>{{ employeeName(request.employeeId) }}</td><td><span class="badge muted">{{ request.type }}</span></td><td>{{ request.title }}</td><td><span class="badge">{{ request.status }}</span></td><td>{{ request.reviewer || '-' }}</td><td><div class="row-actions">@if (canEditRequest(request)) { <button type="button" class="small" (click)="openEditRequest(request)">Sửa</button> } @if (canSubmitRequest(request)) { <button type="button" class="small ghost" (click)="submitRequest(request.id)">Gửi đơn</button> } @if (canDeleteRequest(request)) { <button type="button" class="small ghost" (click)="deleteRequest(request.id)">Xóa</button> } @if (canReviewRequest(request)) { <button type="button" class="small" (click)="updateRequestStatus(request.id, 'APPROVED')">Duyệt</button><button type="button" class="small ghost" (click)="updateRequestStatus(request.id, 'REJECTED')">Từ chối</button> }</div></td></tr> }</tbody></table></div>
           </section>
@@ -653,6 +687,8 @@
                 <p>Gửi thông báo theo phạm vi toàn công ty, phòng ban hoặc nhân viên cụ thể.</p>
               </div>
               <div class="actions compact">
+                <button type="button" class="ghost" (click)="exportTabData('notifications', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('notifications', 'xlsx')">Xuất Excel</button>
                 @if (canCreateNotification()) {
                   <button type="button" (click)="openCreateModal('notification')">Tạo thông báo</button>
                 }
@@ -677,7 +713,7 @@
                 <label>Tháng <input [(ngModel)]="reportFilter.month" type="month" /></label>
                 <label>Nhân viên <select [(ngModel)]="reportFilter.employeeId"><option value="">Tất cả</option>@for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }</select></label>
               </div>
-              <div class="actions top-gap"><button type="button" (click)="loadMonthlyReport()">Tải báo cáo</button><button type="button" class="ghost" (click)="exportMonthlyCsv()">Export CSV</button></div>
+              <div class="actions top-gap"><button type="button" (click)="loadMonthlyReport()">Tải báo cáo</button><button type="button" class="ghost" (click)="exportTabData('reports', 'csv')">Xuất CSV</button><button type="button" (click)="exportTabData('reports', 'xlsx')">Xuất Excel</button></div>
             </div>
             <div class="stats-grid"><div class="stat-card"><span>Tổng nhân viên</span><strong>{{ monthlySummary()?.employeeSummary?.length || 0 }}</strong></div><div class="stat-card"><span>Tổng ngày công</span><strong>{{ reportTotalWorkDays() }}</strong></div><div class="stat-card"><span>Tổng đi muộn</span><strong>{{ reportTotalLateCount() }}</strong></div></div>
             <h3>Tổng hợp theo nhân viên</h3><div class="table-wrap"><table><thead><tr><th>Nhân viên</th><th>Phòng ban</th><th>Ngày công</th><th>Giờ công</th><th>OT duyệt</th><th>Phép duyệt</th><th>Đi muộn</th></tr></thead><tbody>@for (row of monthlySummary()?.employeeSummary || []; track row.employeeId) { <tr><td>{{ row.employeeName }}</td><td>{{ row.departmentName }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.approvedOtRequests }}</td><td>{{ row.approvedLeaveRequests }}</td><td>{{ row.lateCount }}</td></tr> }</tbody></table></div><h3>Tổng hợp theo phòng ban</h3><div class="table-wrap"><table><thead><tr><th>Phòng ban</th><th>Số nhân viên</th><th>Ngày công</th><th>Giờ công</th><th>Đi muộn</th><th>Chưa đủ công</th></tr></thead><tbody>@for (row of monthlySummary()?.departmentSummary || []; track row.departmentId) { <tr><td>{{ row.departmentName }}</td><td>{{ row.employeeCount }}</td><td>{{ row.totalWorkDays }}</td><td>{{ workedHours(row.totalWorkedMinutes) }}</td><td>{{ row.lateCount }}</td><td>{{ row.incompleteCount }}</td></tr> }</tbody></table></div><h3>Chi tiết theo ngày</h3><div class="table-wrap"><table><thead><tr><th>Ngày</th><th>Nhân viên</th><th>Ca</th><th>Vào/Ra</th><th>Giờ công</th><th>Lượt quét QR</th><th>Trạng thái</th></tr></thead><tbody>@for (row of monthlySummary()?.details || []; track row.attendanceId) { <tr><td>{{ row.workDate }}</td><td>{{ row.employeeName }}</td><td>{{ row.shiftCode || '-' }}</td><td>{{ row.checkIn || '-' }} / {{ row.checkOut || '-' }}</td><td>{{ workedHours(row.workedMinutes) }}</td><td>{{ row.faceEventCount }}</td><td><span class="badge">{{ row.status }}</span></td></tr> }</tbody></table></div>
@@ -695,6 +731,18 @@
               <div class="actions compact">
                 <button type="button" (click)="openCreateModal('camera')">Tạo lượt quét mô phỏng</button>
                 <button type="button" class="ghost" (click)="loadFaceEvents()">Tải lại lịch sử quét</button>
+                <button type="button" class="ghost" (click)="exportTabData('camera', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('camera', 'xlsx')">Xuất Excel</button>
+              </div>
+            </div>
+            <div class="toolbar-card">
+              <div class="form-grid filter-grid no-margin">
+                <label>Nhân viên
+                  <select [ngModel]="selectedCameraEmployeeId() ?? ''" (ngModelChange)="updateSelectedCameraEmployee($event)">
+                    <option value="">Tất cả</option>
+                    @for (employee of employees(); track employee.id) { <option [value]="employee.id">{{ employee.fullName }}</option> }
+                  </select>
+                </label>
               </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Nhân viên</th><th>Thiết bị / điểm quét</th><th>Sự kiện</th><th>Trạng thái</th><th>Độ tin cậy</th></tr></thead><tbody>@for (event of faceEvents(); track event.id) { <tr><td>{{ event.capturedAt | date: 'short' }}</td><td>{{ employeeName(event.employeeId) }}</td><td>{{ event.deviceCode }} · {{ event.deviceLocation }}</td><td>{{ event.eventType }}</td><td>{{ event.recognitionStatus }}</td><td>{{ event.confidence }}</td></tr> }</tbody></table></div>
@@ -709,9 +757,13 @@
                 <h2>Thiết bị chấm công / kiosk QR</h2>
                 <p>Quản trị thiết bị chấm công, điểm quét QR/kiosk và trạng thái đồng bộ.</p>
               </div>
-              @if (canManageDevices()) {
-              <button type="button" (click)="openCreateModal('device')">Thêm thiết bị</button>
-            }
+              <div class="actions compact export-actions">
+                <button type="button" class="ghost" (click)="exportTabData('devices', 'csv')">Xuất CSV</button>
+                <button type="button" class="ghost" (click)="exportTabData('devices', 'xlsx')">Xuất Excel</button>
+                @if (canManageDevices()) {
+                  <button type="button" (click)="openCreateModal('device')">Thêm thiết bị</button>
+                }
+              </div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Mã</th><th>Tên</th><th>Loại</th><th>Vị trí</th><th>Trạng thái</th><th>Sync cuối</th><th></th></tr></thead><tbody>@for (item of attendanceDevices(); track item.id) { <tr><td>{{ item.code }}</td><td>{{ item.name }}</td><td>{{ item.type }}</td><td>{{ item.location }}</td><td><span class="badge">{{ item.status }}</span></td><td>{{ item.lastSyncAt ? (item.lastSyncAt | date: 'short') : '-' }}</td><td><div class="row-actions">@if (canManageDevices()) { <button type="button" class="small" (click)="openEditDevice(item)">Sửa</button><button type="button" class="small ghost" (click)="deleteDevice(item.id)">Xóa</button> } @else { <span class="hint inline">Chỉ xem</span> }</div></td></tr> }</tbody></table></div>
           </section>
@@ -728,7 +780,7 @@
             </div>
             <div class="toolbar-card">
               <div class="form-grid filter-grid no-margin"><label>Action <input [(ngModel)]="auditFilter.action" /></label><label>Entity <input [(ngModel)]="auditFilter.entity" /></label><label>Actor <input [(ngModel)]="auditFilter.actor" /></label><label class="full-width">Search <input [(ngModel)]="auditFilter.search" /></label></div>
-              <div class="actions top-gap"><button type="button" (click)="loadAuditLogs()">Lọc log</button></div>
+              <div class="actions top-gap"><button type="button" (click)="loadAuditLogs()">Lọc log</button><button type="button" class="ghost" (click)="exportTabData('audit', 'csv')">Xuất CSV</button><button type="button" (click)="exportTabData('audit', 'xlsx')">Xuất Excel</button></div>
             </div>
             <div class="table-wrap"><table><thead><tr><th>Thời điểm</th><th>Action</th><th>Entity</th><th>Actor</th><th>Mô tả</th><th></th></tr></thead><tbody>@for (log of auditLogs(); track log.id) { <tr><td>{{ log.createdAt | date: 'short' }}</td><td>{{ log.action }}</td><td>{{ log.entity }}</td><td>{{ log.actor }} ({{ log.actorRole }})</td><td>{{ log.summary }}</td><td><button type="button" class="small ghost" (click)="openAuditDetail(log)">Metadata</button></td></tr> }</tbody></table></div>
           </section>
