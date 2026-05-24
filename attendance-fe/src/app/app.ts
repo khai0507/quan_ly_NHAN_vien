@@ -4,6 +4,7 @@ import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { firstValueFrom } from 'rxjs';
 import QRCode from 'qrcode';
+import * as XLSX from 'xlsx';
 import { downloadCsv, downloadXlsx, ExportSheet } from './export.helper';
 
 import {
@@ -106,6 +107,11 @@ export class App {
   protected readonly attendanceModalOpen = signal(false);
   protected readonly attendanceAction = signal<AttendanceAction>('CHECK_IN');
 
+  protected readonly importModalOpen = signal(false);
+  protected readonly importType = signal<'EMPLOYEES' | 'SCHEDULES' | null>(null);
+  protected readonly importPreviewRows = signal<any[]>([]);
+  protected readonly importPreviewColumns = signal<{ key: string; label: string }[]>([]);
+
   protected readonly loginForm = { username: 'admin', password: '123456' };
   protected readonly authScreen = signal<'login' | 'forgot-password'>('login');
   protected readonly forgotPasswordForm = { identifier: '' };
@@ -118,6 +124,9 @@ export class App {
   protected readonly accountForm = { username: '', password: '123456', fullName: '', role: 'EMPLOYEE', status: 'ACTIVE', employeeId: null as number | null, id: null as number | null };
   protected readonly shiftForm: Omit<Shift, 'id'> = { code: '', name: '', startTime: '08:00', endTime: '17:00', lateGraceMinutes: 5 };
   protected readonly scheduleForm: Omit<Schedule, 'id'> = { employeeId: 1, shiftId: 1, workDate: this.currentDate(), note: '' };
+  protected scheduleAssignType: 'employee' | 'department' = 'employee';
+  protected scheduleFormDepartmentId = 1;
+  protected scheduleOverwriteExisting = true;
   protected readonly requestForm = { employeeId: 1, type: 'LEAVE', title: '', reason: '', fromDate: this.currentDate(), toDate: this.currentDate(), status: 'DRAFT' };
   protected readonly attendanceForm = { employeeId: 1, workDate: this.currentDate(), checkIn: '08:00', checkOut: '17:00', source: 'SELF_SERVICE' as Attendance['source'] };
   protected readonly attendanceFilter = { employeeId: null as number | null, status: '', keyword: '' };
@@ -479,18 +488,53 @@ export class App {
   protected clearShiftForm() { this.editingShiftId.set(null); this.shiftForm.code = ''; this.shiftForm.name = ''; this.shiftForm.startTime = '08:00'; this.shiftForm.endTime = '17:00'; this.shiftForm.lateGraceMinutes = 5; }
 
   protected saveSchedule() {
-    const done = () => {
-      this.showSuccess(this.editingScheduleId() ? 'Đã cập nhật lịch làm việc.' : 'Đã gán lịch làm việc.');
+    const done = (res?: any) => {
+      let msg = this.editingScheduleId() ? 'Đã cập nhật lịch làm việc.' : 'Đã gán lịch làm việc.';
+      if (res && res.message) {
+        msg = res.message;
+      }
+      this.showSuccess(msg);
       this.closeModal('schedule');
       this.loadSchedules();
       this.loadDashboard();
       this.loadProfile();
     };
-    if (this.editingScheduleId()) this.put(`/schedules/${this.editingScheduleId()}`, this.scheduleForm, done); else this.post('/schedules', this.scheduleForm, done);
+    if (this.editingScheduleId()) {
+      this.put(`/schedules/${this.editingScheduleId()}`, this.scheduleForm, done);
+    } else {
+      if (this.scheduleAssignType === 'employee') {
+        this.post('/schedules', this.scheduleForm, done);
+      } else {
+        const payload = {
+          departmentId: this.scheduleFormDepartmentId,
+          shiftId: this.scheduleForm.shiftId,
+          workDate: this.scheduleForm.workDate,
+          note: this.scheduleForm.note,
+          overwrite: this.scheduleOverwriteExisting
+        };
+        this.post('/schedules/department', payload, done);
+      }
+    }
   }
-  protected editSchedule(schedule: Schedule) { this.editingScheduleId.set(schedule.id); this.scheduleForm.employeeId = schedule.employeeId; this.scheduleForm.shiftId = schedule.shiftId; this.scheduleForm.workDate = schedule.workDate; this.scheduleForm.note = schedule.note; }
+  protected editSchedule(schedule: Schedule) {
+    this.editingScheduleId.set(schedule.id);
+    this.scheduleForm.employeeId = schedule.employeeId;
+    this.scheduleForm.shiftId = schedule.shiftId;
+    this.scheduleForm.workDate = schedule.workDate;
+    this.scheduleForm.note = schedule.note;
+    this.scheduleAssignType = 'employee';
+  }
   protected deleteSchedule(id: number) { this.delete(`/schedules/${id}`, () => { this.showSuccess('Đã xóa lịch làm việc.'); this.loadSchedules(); this.loadDashboard(); this.loadProfile(); }); }
-  protected clearScheduleForm() { this.editingScheduleId.set(null); this.scheduleForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; this.scheduleForm.shiftId = this.shifts()[0]?.id ?? 1; this.scheduleForm.workDate = this.currentDate(); this.scheduleForm.note = ''; }
+  protected clearScheduleForm() {
+    this.editingScheduleId.set(null);
+    this.scheduleForm.employeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1;
+    this.scheduleForm.shiftId = this.shifts()[0]?.id ?? 1;
+    this.scheduleForm.workDate = this.currentDate();
+    this.scheduleForm.note = '';
+    this.scheduleAssignType = 'employee';
+    this.scheduleOverwriteExisting = true;
+    this.scheduleFormDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1;
+  }
 
   protected createOrUpdateRequest() {
     const onDone = () => {
@@ -697,6 +741,147 @@ export class App {
   }
 
   protected resetSeed() { this.http.post<{ message: string }>(`${this.apiBase}/reset-seed`, {}, { headers: this.authHeaders() }).subscribe({ next: () => { this.showSuccess('Đã reset dữ liệu mẫu.'); this.loadAll(); }, error: (error) => { this.showError(error.error?.message || 'Reset dữ liệu thất bại.'); } }); }
+
+  protected triggerExcelImport(type: 'EMPLOYEES' | 'SCHEDULES', event: Event) {
+    const input = event.target as HTMLInputElement;
+    if (!input.files || input.files.length === 0) return;
+    const file = input.files[0];
+    const reader = new FileReader();
+    reader.onload = (e: any) => {
+      try {
+        const data = new Uint8Array(e.target.result);
+        const workbook = XLSX.read(data, { type: 'array' });
+        const firstSheetName = workbook.SheetNames[0];
+        const worksheet = workbook.Sheets[firstSheetName];
+        const rawRows = XLSX.utils.sheet_to_json<any>(worksheet, { defval: '' });
+
+        if (rawRows.length === 0) {
+          this.showError('File Excel không có dữ liệu.');
+          input.value = '';
+          return;
+        }
+
+        const normalizedRows: any[] = [];
+        if (type === 'EMPLOYEES') {
+          this.importPreviewColumns.set([
+            { key: 'code', label: 'Mã NV' },
+            { key: 'fullName', label: 'Họ tên' },
+            { key: 'dob', label: 'Ngày sinh' },
+            { key: 'hometown', label: 'Quê quán' },
+            { key: 'gender', label: 'Giới tính' },
+            { key: 'email', label: 'Email' },
+            { key: 'phone', label: 'Điện thoại' },
+            { key: 'departmentCode', label: 'Mã PB' },
+            { key: 'position', label: 'Chức vụ' },
+            { key: 'managerCode', label: 'Mã QL' }
+          ]);
+
+          rawRows.forEach((row) => {
+            const code = String(row['Mã nhân viên'] || row['Mã NV'] || row['Employee Code'] || row['code'] || '').trim();
+            const fullName = String(row['Họ tên'] || row['Họ và tên'] || row['Full Name'] || row['fullName'] || '').trim();
+            const dob = String(row['Ngày sinh'] || row['Date of Birth'] || row['dob'] || '').trim();
+            const hometown = String(row['Quê quán'] || row['Hometown'] || row['hometown'] || '').trim();
+            const gender = String(row['Giới tính'] || row['Gender'] || row['gender'] || 'MALE').toUpperCase().trim();
+            const email = String(row['Email'] || row['email'] || '').trim();
+            const phone = String(row['Điện thoại'] || row['SĐT'] || row['Phone'] || row['phone'] || '').trim();
+            const departmentCode = String(row['Mã phòng ban'] || row['Mã PB'] || row['Department Code'] || row['departmentCode'] || '').trim();
+            const position = String(row['Chức vụ'] || row['Position'] || row['position'] || '').trim();
+            const managerCode = String(row['Mã người quản lý'] || row['Mã QL'] || row['Manager Code'] || row['managerCode'] || '').trim();
+
+            if (code || fullName || email) {
+              normalizedRows.push({ code, fullName, dob, hometown, gender, email, phone, departmentCode, position, managerCode });
+            }
+          });
+        } else {
+          this.importPreviewColumns.set([
+            { key: 'employeeCode', label: 'Mã NV' },
+            { key: 'shiftCode', label: 'Mã ca' },
+            { key: 'workDate', label: 'Ngày làm' },
+            { key: 'note', label: 'Ghi chú' }
+          ]);
+
+          rawRows.forEach((row) => {
+            const employeeCode = String(row['Mã nhân viên'] || row['Mã NV'] || row['Employee Code'] || row['employeeCode'] || '').trim();
+            const shiftCode = String(row['Mã ca'] || row['Shift Code'] || row['shiftCode'] || '').trim();
+            const workDate = String(row['Ngày làm việc'] || row['Ngày làm'] || row['Work Date'] || row['workDate'] || '').trim();
+            const note = String(row['Ghi chú'] || row['Note'] || row['note'] || '').trim();
+
+            if (employeeCode || shiftCode || workDate) {
+              normalizedRows.push({ employeeCode, shiftCode, workDate, note });
+            }
+          });
+        }
+
+        if (normalizedRows.length === 0) {
+          this.showError('Không nhận dạng được cột thông tin phù hợp trong file Excel.');
+          input.value = '';
+          return;
+        }
+
+        this.importType.set(type);
+        this.importPreviewRows.set(normalizedRows);
+        this.importModalOpen.set(true);
+      } catch (err: any) {
+        this.showError(`Lỗi đọc file: ${err.message || err}`);
+      }
+      input.value = '';
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  protected executeImport() {
+    const type = this.importType();
+    const rows = this.importPreviewRows();
+    if (!type || rows.length === 0) return;
+
+    this.loading.set(true);
+    const url = type === 'EMPLOYEES' ? '/employees/bulk' : '/schedules/bulk';
+    this.http.post<any>(`${this.apiBase}${url}`, { items: rows }, { headers: this.authHeaders() }).subscribe({
+      next: (res) => {
+        this.showSuccess(`Nhập Excel thành công! Đã thêm ${res.count} bản ghi.`);
+        this.closeImportModal();
+        this.loading.set(false);
+        this.loadAll();
+      },
+      error: (err) => {
+        this.showError(err.error?.message || 'Lỗi xảy ra trong quá trình nhập dữ liệu.');
+        this.loading.set(false);
+      }
+    });
+  }
+
+  protected closeImportModal() {
+    this.importModalOpen.set(false);
+    this.importPreviewRows.set([]);
+    this.importType.set(null);
+  }
+
+  protected downloadImportTemplate(type: 'EMPLOYEES' | 'SCHEDULES') {
+    const workbook = XLSX.utils.book_new();
+    let worksheet: XLSX.WorkSheet;
+    let fileName = '';
+
+    if (type === 'EMPLOYEES') {
+      fileName = 'mau-import-nhan-vien.xlsx';
+      const headers = [
+        ['Mã nhân viên', 'Họ tên', 'Ngày sinh', 'Quê quán', 'Giới tính', 'Email', 'Điện thoại', 'Mã phòng ban', 'Chức vụ', 'Mã người quản lý'],
+        ['EMP006', 'Nguyen Van Test', '1995-10-15', 'Ha Noi', 'MALE', 'test@company.local', '0901234567', 'IT-FE', 'Frontend Developer', 'EMP002']
+      ];
+      worksheet = XLSX.utils.aoa_to_sheet(headers);
+    } else {
+      fileName = 'mau-import-lich-lam-viec.xlsx';
+      const headers = [
+        ['Mã nhân viên', 'Mã ca', 'Ngày làm việc', 'Ghi chú'],
+        ['EMP003', 'HC', this.currentDate(), 'Phân ca hành chính'],
+        ['EMP004', 'MID', this.currentDate(), 'Phân ca chiều']
+      ];
+      worksheet = XLSX.utils.aoa_to_sheet(headers);
+    }
+
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Template');
+    XLSX.writeFile(workbook, fileName);
+    this.showSuccess(`Đã tải file mẫu: ${fileName}`);
+  }
 
   protected attendanceStatusLabel(status: Attendance['status']) {
     return status === 'ON_TIME' ? 'Đúng giờ' : status === 'LATE' ? 'Đi muộn' : 'Thiếu dữ liệu';
@@ -1229,7 +1414,7 @@ export class App {
   private formatDateTime(value: string | null | undefined) { return value ? new Date(value).toLocaleString('vi-VN') : ''; }
 
   private loadAll() { this.loadDashboard(); this.loadProfile(); this.loadDepartments(); this.loadEmployees(); this.loadAccounts(); this.loadShifts(); this.loadSchedules(); this.loadAttendances(); this.loadRequests(); this.loadNotifications(); this.loadAuditLogs(); this.loadFaceEvents(); this.loadDevices(); this.loadQrAttendanceSessions(); this.loadDailyAttendanceOverview(); this.loadMonthlyReport(); this.syncDefaultSelections(); }
-  private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.qrSessionForm.shiftId ??= firstShiftId; }
+  private syncDefaultSelections() { const firstDepartmentId = this.activeDepartments()[0]?.id ?? this.departments()[0]?.id ?? 1; const firstEmployeeId = this.currentUser()?.employeeId ?? this.employees()[0]?.id ?? 1; const firstShiftId = this.shifts()[0]?.id ?? 1; this.employeeForm.departmentId ||= firstDepartmentId; this.scheduleForm.employeeId ||= firstEmployeeId; this.scheduleForm.shiftId ||= firstShiftId; this.scheduleFormDepartmentId ||= firstDepartmentId; this.attendanceForm.employeeId ||= firstEmployeeId; this.attendanceForm.source ||= 'SELF_SERVICE'; this.requestForm.employeeId ||= firstEmployeeId; this.cameraForm.employeeId ||= firstEmployeeId; this.notificationForm.departmentId ??= firstDepartmentId; this.notificationForm.employeeId ??= firstEmployeeId; this.accountForm.employeeId ??= firstEmployeeId; this.qrSessionForm.shiftId ??= firstShiftId; }
   private loadDashboard() { this.get<DashboardResponse>('/dashboard', (data) => this.dashboard.set(data)); }
   private loadProfile() { this.get<ProfileResponse>('/profile', (data) => this.profile.set(data)); }
   private loadDepartments() { this.get<Department[]>('/departments', (data) => { this.departments.set(data); this.syncDefaultSelections(); }); }

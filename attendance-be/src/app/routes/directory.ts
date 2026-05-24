@@ -101,6 +101,75 @@ export function createDirectoryRouter(store: AppStore, jwtSecret: string) {
     res.status(201).json(employee);
   });
 
+  router.post('/employees/bulk', authGuard(jwtSecret, ['ADMIN', 'HR', 'MANAGER']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const items = req.body.items;
+    assert(Array.isArray(items), 400, 'items must be an array.');
+    assert(items.length > 0, 400, 'items array is empty.');
+    assert(items.length <= 1000, 400, 'Cannot import more than 1000 items at once.');
+
+    const tempEmployees: Employee[] = [];
+    const errors: string[] = [];
+
+    const batchCodes = new Set<string>();
+    const batchEmails = new Set<string>();
+
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = { ...items[idx] };
+      const rowNum = idx + 2;
+      try {
+        if (item.departmentCode && !item.departmentId) {
+          const deptCode = String(item.departmentCode).toUpperCase().trim();
+          const dept = db.departments.find(d => d.code === deptCode);
+          assert(dept, 400, `Không tìm thấy phòng ban với mã "${deptCode}".`);
+          item.departmentId = dept.id;
+        }
+
+        if (item.managerCode && item.managerId === undefined) {
+          const mCode = String(item.managerCode).toUpperCase().trim();
+          const manager = db.employees.find(e => e.code === mCode);
+          assert(manager, 400, `Không tìm thấy quản lý với mã nhân viên "${mCode}".`);
+          item.managerId = manager.id;
+        } else if (item.managerCode === '') {
+          item.managerId = null;
+        }
+
+        const payload = sanitizeEmployeeInput(item);
+
+        assert(!batchCodes.has(payload.code), 409, `Mã nhân viên "${payload.code}" bị trùng lặp trong file Excel.`);
+        assert(!batchEmails.has(payload.email), 409, `Email "${payload.email}" bị trùng lặp trong file Excel.`);
+        batchCodes.add(payload.code);
+        batchEmails.add(payload.email);
+
+        validateEmployeeRelations(db, payload);
+
+        if (user.role === 'MANAGER') {
+          assert(canManagerAssignDepartment(db, user, payload.departmentId), 403, `Quản lý không thể thêm nhân sự vào phòng ban khác phòng ban của mình.`);
+          assert(payload.managerId === null || payload.managerId === user.employeeId, 403, `Quản lý chỉ có thể tự gán mình làm người quản lý trực tiếp.`);
+        }
+
+        const nextEmpId = nextId(db.employees) + tempEmployees.length;
+        const employee: Employee = { id: nextEmpId, ...payload };
+        tempEmployees.push(employee);
+      } catch (err: any) {
+        errors.push(`Dòng ${rowNum}: ${err.message || 'Lỗi không xác định'}`);
+      }
+    }
+
+    if (errors.length > 0) {
+      assert(false, 400, `Lỗi nhập Excel:\n${errors.join('\n')}`);
+    }
+
+    for (const emp of tempEmployees) {
+      db.employees.push(emp);
+    }
+
+    appendAudit(db, user, 'EMPLOYEE', null, 'BULK_CREATE', `Imported ${tempEmployees.length} employees via Excel`, { count: tempEmployees.length });
+    await store.save();
+    res.status(201).json({ success: true, count: tempEmployees.length, items: tempEmployees });
+  });
+
   router.put('/employees/:id', authGuard(jwtSecret, ['ADMIN', 'HR', 'MANAGER']), async (req, res) => {
     const user = requireUser(req);
     const db = store.get();

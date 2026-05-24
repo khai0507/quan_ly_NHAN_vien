@@ -3,7 +3,7 @@ import crypto from 'node:crypto';
 import { Router } from 'express';
 
 import { authGuard, requireUser } from '../auth';
-import { getAccessibleEmployeeIds, isAdminOrHr } from '../access';
+import { getAccessibleEmployeeIds, getDepartmentDescendantIds, isAdminOrHr } from '../access';
 import { assert } from '../errors';
 import {
   appendAudit,
@@ -232,6 +232,145 @@ export function createOperationsRouter(store: AppStore, jwtSecret: string) {
     appendAudit(db, user, 'SCHEDULE', schedule.id, 'CREATE', `Assigned schedule for employee ${schedule.employeeId}`, schedule);
     await store.save();
     res.status(201).json(schedule);
+  });
+
+  router.post('/schedules/bulk', authGuard(jwtSecret, ['ADMIN', 'HR', 'MANAGER']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const items = req.body.items;
+    assert(Array.isArray(items), 400, 'items must be an array.');
+    assert(items.length > 0, 400, 'items array is empty.');
+    assert(items.length <= 2000, 400, 'Cannot import more than 2000 items at once.');
+
+    const tempSchedules: Schedule[] = [];
+    const errors: string[] = [];
+
+    const batchScheduleKeys = new Set<string>();
+
+    for (let idx = 0; idx < items.length; idx++) {
+      const item = { ...items[idx] };
+      const rowNum = idx + 2;
+      try {
+        if (item.employeeCode && !item.employeeId) {
+          const empCode = String(item.employeeCode).toUpperCase().trim();
+          const emp = db.employees.find(e => e.code === empCode);
+          assert(emp, 400, `Không tìm thấy nhân viên với mã "${empCode}".`);
+          item.employeeId = emp.id;
+        }
+
+        if (item.shiftCode && !item.shiftId) {
+          const sCode = String(item.shiftCode).toUpperCase().trim();
+          const shift = db.shifts.find(s => s.code === sCode);
+          assert(shift, 400, `Không tìm thấy ca làm việc với mã "${sCode}".`);
+          item.shiftId = shift.id;
+        }
+
+        const payload = sanitizeScheduleInput(item);
+
+        const key = `${payload.employeeId}_${payload.workDate}`;
+        assert(!batchScheduleKeys.has(key), 409, `Nhân viên bị phân lịch trùng lặp ngày ${payload.workDate} trong file Excel.`);
+        batchScheduleKeys.add(key);
+
+        validateScheduleRelations(db, payload);
+
+        if (user.role === 'MANAGER') {
+          assert(getAccessibleEmployeeIds(db, user).includes(payload.employeeId), 403, `Quản lý không thể phân lịch cho nhân viên ngoài bộ phận của mình.`);
+        }
+
+        const nextSchedId = nextId(db.schedules) + tempSchedules.length;
+        const schedule: Schedule = { id: nextSchedId, ...payload };
+        tempSchedules.push(schedule);
+      } catch (err: any) {
+        errors.push(`Dòng ${rowNum}: ${err.message || 'Lỗi không xác định'}`);
+      }
+    }
+
+    if (errors.length > 0) {
+      assert(false, 400, `Lỗi nhập Excel:\n${errors.join('\n')}`);
+    }
+
+    for (const sched of tempSchedules) {
+      db.schedules.push(sched);
+    }
+
+    appendAudit(db, user, 'SCHEDULE', null, 'BULK_CREATE', `Imported ${tempSchedules.length} schedules via Excel`, { count: tempSchedules.length });
+    await store.save();
+    res.status(201).json({ success: true, count: tempSchedules.length, items: tempSchedules });
+  });
+
+  router.post('/schedules/department', authGuard(jwtSecret, ['ADMIN', 'HR', 'MANAGER']), async (req, res) => {
+    const user = requireUser(req);
+    const db = store.get();
+    const departmentId = ensurePositiveInteger(req.body.departmentId, 'departmentId');
+    const shiftId = ensurePositiveInteger(req.body.shiftId, 'shiftId');
+    const workDate = requiredDate(req.body.workDate, 'workDate');
+    const note = optionalString(req.body.note) || '';
+    const overwrite = !!req.body.overwrite;
+
+    // Kiểm tra phòng ban tồn tại
+    const dept = db.departments.find((d) => d.id === departmentId);
+    assert(dept, 404, 'Department not found.');
+
+    // Kiểm tra ca làm việc tồn tại
+    const shift = db.shifts.find((s) => s.id === shiftId);
+    assert(shift, 404, 'Shift not found.');
+
+    // Lấy tất cả nhân viên thuộc phòng ban này và các phòng ban con của nó
+    const targetDeptIds = getDepartmentDescendantIds(db, departmentId);
+    const deptEmployees = db.employees.filter((e) => targetDeptIds.includes(e.departmentId));
+    if (deptEmployees.length === 0) {
+      res.status(200).json({ success: true, addedCount: 0, updatedCount: 0, message: 'Phòng ban và các phòng ban con không có nhân viên nào.' });
+      return;
+    }
+
+    // Kiểm tra quyền hạn của MANAGER
+    if (user.role === 'MANAGER') {
+      const accessibleEmployeeIds = getAccessibleEmployeeIds(db, user);
+      const hasUnauthorizedEmp = deptEmployees.some((emp) => !accessibleEmployeeIds.includes(emp.id));
+      assert(!hasUnauthorizedEmp, 403, 'Manager can only assign schedules for employees inside their own department.');
+    }
+
+    const tempSchedules: Schedule[] = [];
+    let overwriteCount = 0;
+
+    for (const emp of deptEmployees) {
+      const existingIdx = db.schedules.findIndex((s) => s.employeeId === emp.id && s.workDate === workDate);
+      if (existingIdx !== -1) {
+        if (overwrite) {
+          const before = { ...db.schedules[existingIdx] };
+          db.schedules[existingIdx].shiftId = shiftId;
+          db.schedules[existingIdx].note = note;
+          appendAudit(db, user, 'SCHEDULE', db.schedules[existingIdx].id, 'UPDATE', `Overwrote schedule for employee ${emp.id} via department assignment`, summarizeEntityChange(before, db.schedules[existingIdx]));
+          overwriteCount++;
+        }
+      } else {
+        const nextSchedId = nextId(db.schedules) + tempSchedules.length;
+        const schedule: Schedule = {
+          id: nextSchedId,
+          employeeId: emp.id,
+          shiftId,
+          workDate,
+          note
+        };
+        tempSchedules.push(schedule);
+      }
+    }
+
+    for (const sched of tempSchedules) {
+      db.schedules.push(sched);
+      appendAudit(db, user, 'SCHEDULE', sched.id, 'CREATE', `Assigned schedule for employee ${sched.employeeId} via department assignment`, sched);
+    }
+
+    if (tempSchedules.length > 0 || overwriteCount > 0) {
+      await store.save();
+    }
+
+    res.status(201).json({
+      success: true,
+      addedCount: tempSchedules.length,
+      updatedCount: overwriteCount,
+      message: `Đã phân lịch thành công cho phòng ban ${dept.name}. Thêm mới: ${tempSchedules.length}, Cập nhật: ${overwriteCount}.`
+    });
   });
 
   router.put('/schedules/:id', authGuard(jwtSecret, ['ADMIN', 'HR', 'MANAGER']), async (req, res) => {

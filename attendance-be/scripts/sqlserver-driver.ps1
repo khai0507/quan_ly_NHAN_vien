@@ -256,7 +256,7 @@ switch ($Action) {
     try {
       $state = [ordered]@{
         users = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, username, password, full_name AS fullName, role, status, employee_id AS employeeId, failed_login_attempts AS failedLoginAttempts, lockout_until AS lockoutUntil, login_window_started_at AS loginWindowStartedAt, login_attempt_count AS loginAttemptCount FROM users ORDER BY id')
-        departments = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, code, name, parent_department_id AS parentDepartmentId FROM departments ORDER BY id')
+        departments = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, code, name, status, parent_department_id AS parentDepartmentId FROM departments ORDER BY id')
         employees = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, code, full_name AS fullName, email, phone, department_id AS departmentId, position, manager_id AS managerId, status FROM employees ORDER BY id')
         shifts = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, code, name, start_time AS startTime, end_time AS endTime, late_grace_minutes AS lateGraceMinutes FROM shifts ORDER BY id')
         schedules = Convert-TableToList -Table (Invoke-QueryTable -Connection $connection -SqlText 'SELECT id, employee_id AS employeeId, shift_id AS shiftId, work_date AS workDate, note FROM schedules ORDER BY id')
@@ -309,6 +309,7 @@ switch ($Action) {
         @{ Column = 'id'; Property = 'id' },
         @{ Column = 'code'; Property = 'code' },
         @{ Column = 'name'; Property = 'name' },
+        @{ Column = 'status'; Property = 'status' },
         @{ Column = 'parent_department_id'; Property = 'parentDepartmentId' }
       ) -Records @($database.departments)
 

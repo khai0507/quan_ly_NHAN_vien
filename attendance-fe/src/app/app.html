@@ -372,6 +372,9 @@
                 <p>Form thêm nhân viên bám đúng tài liệu: mã nhân viên, họ tên, ngày sinh, quê quán, giới tính, email, phòng ban, chức vụ.</p>
               </div>
               <div class="actions compact export-actions">
+                <button type="button" class="ghost text-btn" (click)="downloadImportTemplate('EMPLOYEES')">Mẫu Excel</button>
+                <button type="button" class="excel-import-btn" (click)="excelEmpFile.click()">Nhập Excel</button>
+                <input #excelEmpFile type="file" style="display: none" (change)="triggerExcelImport('EMPLOYEES', $event)" accept=".xlsx, .xls" />
                 <button type="button" class="ghost" (click)="exportTabData('employees', 'csv')">Xuất CSV</button>
                 <button type="button" class="ghost" (click)="exportTabData('employees', 'xlsx')">Xuất Excel</button>
                 <button type="button" (click)="openCreateModal('employee')">Thêm nhân viên</button>
@@ -428,6 +431,9 @@
                 <p>Phân bổ lịch làm việc theo nhân viên, ca và ngày thực hiện.</p>
               </div>
               <div class="actions compact export-actions">
+                <button type="button" class="ghost text-btn" (click)="downloadImportTemplate('SCHEDULES')">Mẫu Excel</button>
+                <button type="button" class="excel-import-btn" (click)="excelSchedFile.click()">Nhập Excel</button>
+                <input #excelSchedFile type="file" style="display: none" (change)="triggerExcelImport('SCHEDULES', $event)" accept=".xlsx, .xls" />
                 <button type="button" class="ghost" (click)="exportTabData('schedules', 'csv')">Xuất CSV</button>
                 <button type="button" class="ghost" (click)="exportTabData('schedules', 'xlsx')">Xuất Excel</button>
                 <button type="button" (click)="openCreateModal('schedule')">Gán lịch làm việc</button>
@@ -851,7 +857,38 @@
   }
 
   @if (scheduleModalOpen()) {
-    <div class="modal-backdrop" (click)="closeModal('schedule')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Lịch làm việc</p><h3>{{ editingScheduleId() ? modalTitle('edit', 'lịch làm việc') : modalTitle('create', 'lịch làm việc') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('schedule')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Phân công ca</h4><div class="form-grid two-up"><label>Nhân viên <select [(ngModel)]="scheduleForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label><label>Ca làm việc <select [(ngModel)]="scheduleForm.shiftId">@for (shift of shifts(); track shift.id) { <option [ngValue]="shift.id">{{ shift.name }}</option> }</select></label><label>Ngày làm việc <input [(ngModel)]="scheduleForm.workDate" type="date" /></label><label class="full-width">Ghi chú <input [(ngModel)]="scheduleForm.note" /></label></div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('schedule')">Hủy</button><button type="button" (click)="saveSchedule()">{{ editingScheduleId() ? 'Cập nhật lịch' : 'Gán lịch' }}</button></div></section></div>
+    <div class="modal-backdrop" (click)="closeModal('schedule')"><section class="modal-dialog" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Lịch làm việc</p><h3>{{ editingScheduleId() ? modalTitle('edit', 'lịch làm việc') : modalTitle('create', 'lịch làm việc') }}</h3></div><button type="button" class="ghost small" (click)="closeModal('schedule')">Đóng</button></div><div class="modal-body"><div class="form-section"><h4>Phân công ca</h4>
+      @if (!editingScheduleId()) {
+        <div class="full-width form-group" style="margin-bottom: 1.5rem;">
+          <span style="display: block; margin-bottom: 0.5rem; font-size: 0.85rem; color: var(--color-text-muted);">Hình thức phân công</span>
+          <div class="segment-control" style="display: flex; background: rgba(255,255,255,0.05); padding: 4px; border-radius: 8px;">
+            <button type="button" style="flex: 1; border: none; padding: 8px 12px; border-radius: 6px; font-size: 0.9rem; cursor: pointer; transition: all 0.2s;" 
+                    [style.background]="scheduleAssignType === 'employee' ? 'rgba(255,255,255,0.1)' : 'transparent'"
+                    [style.color]="scheduleAssignType === 'employee' ? '#fff' : 'var(--color-text-muted)'"
+                    (click)="scheduleAssignType = 'employee'">Theo nhân viên</button>
+            <button type="button" style="flex: 1; border: none; padding: 8px 12px; border-radius: 6px; font-size: 0.9rem; cursor: pointer; transition: all 0.2s;" 
+                    [style.background]="scheduleAssignType === 'department' ? 'rgba(255,255,255,0.1)' : 'transparent'"
+                    [style.color]="scheduleAssignType === 'department' ? '#fff' : 'var(--color-text-muted)'"
+                    (click)="scheduleAssignType = 'department'">Theo phòng ban</button>
+          </div>
+        </div>
+      }
+      <div class="form-grid two-up">
+        @if (scheduleAssignType === 'employee' || editingScheduleId()) {
+          <label>Nhân viên <select [(ngModel)]="scheduleForm.employeeId">@for (employee of employees(); track employee.id) { <option [ngValue]="employee.id">{{ employee.fullName }}</option> }</select></label>
+        } @else {
+          <label>Phòng ban <select [(ngModel)]="scheduleFormDepartmentId">@for (dept of activeDepartments(); track dept.id) { <option [ngValue]="dept.id">{{ dept.name }}</option> }</select></label>
+        }
+        <label>Ca làm việc <select [(ngModel)]="scheduleForm.shiftId">@for (shift of shifts(); track shift.id) { <option [ngValue]="shift.id">{{ shift.name }}</option> }</select></label>
+        <label>Ngày làm việc <input [(ngModel)]="scheduleForm.workDate" type="date" /></label>
+        @if (scheduleAssignType === 'department' && !editingScheduleId()) {
+          <label class="full-width" style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer; margin-top: 0.5rem; margin-bottom: 0.5rem;">
+            <input type="checkbox" [(ngModel)]="scheduleOverwriteExisting" style="width: auto; margin: 0; cursor: pointer;" />
+            <span style="font-size: 0.9rem; color: #fff;">Ghi đè lịch làm việc nếu nhân sự đã có lịch trong ngày</span>
+          </label>
+        }
+        <label class="full-width">Ghi chú <input [(ngModel)]="scheduleForm.note" /></label>
+      </div></div></div><div class="modal-footer"><button type="button" class="ghost" (click)="closeModal('schedule')">Hủy</button><button type="button" (click)="saveSchedule()">{{ editingScheduleId() ? 'Cập nhật lịch' : 'Gán lịch' }}</button></div></section></div>
   }
 
   @if (requestModalOpen()) {
@@ -904,5 +941,48 @@
 
   @if (selectedAuditLog()) {
     <div class="modal-backdrop" (click)="closeAuditDetail()"><section class="modal-dialog modal-lg" (click)="$event.stopPropagation()"><div class="modal-header"><div><p class="modal-kicker">Audit log</p><h3>Chi tiết log #{{ selectedAuditLog()?.id }}</h3></div><button type="button" class="ghost small" (click)="closeAuditDetail()">Đóng</button></div><div class="modal-body"><pre class="json-box">{{ json(selectedAuditLog()?.metadata) }}</pre></div></section></div>
+  }
+
+  @if (importModalOpen()) {
+    <div class="modal-backdrop" (click)="closeImportModal()">
+      <section class="modal-dialog modal-xl" (click)="$event.stopPropagation()">
+        <div class="modal-header">
+          <div>
+            <p class="modal-kicker">Nhập dữ liệu Excel</p>
+            <h3>Xem trước thông tin nhập hàng loạt (Preview)</h3>
+          </div>
+          <button type="button" class="ghost small" (click)="closeImportModal()">Đóng</button>
+        </div>
+        <div class="modal-body">
+          <p class="hint">Tìm thấy <strong>{{ importPreviewRows().length }}</strong> dòng dữ liệu phù hợp. Vui lòng rà soát lại các cột dữ liệu trước khi xác nhận lưu.</p>
+          <div class="table-wrap import-preview-table-wrap" style="max-height: 400px; overflow-y: auto;">
+            <table>
+              <thead>
+                <tr>
+                  @for (col of importPreviewColumns(); track col.key) {
+                    <th>{{ col.label }}</th>
+                  }
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of importPreviewRows(); track $index) {
+                  <tr>
+                    @for (col of importPreviewColumns(); track col.key) {
+                      <td>{{ row[col.key] || '-' }}</td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="ghost" (click)="closeImportModal()">Hủy bỏ</button>
+          <button type="button" class="excel-import-btn" (click)="executeImport()" [disabled]="loading()">
+            {{ loading() ? 'Đang lưu...' : 'Xác nhận nhập' }}
+          </button>
+        </div>
+      </section>
+    </div>
   }
 </div>
